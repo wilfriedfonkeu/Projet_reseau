@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useEffect } from "react";
 import { DashboardShell } from "@/src/components/dt-sidebar";
-import { LayoutDashboard, Package, Users, DollarSign, Bell, MessageSquare, Settings, Sun, Moon, Globe, User, Camera, CreditCard, Plus, Pencil, Trash2, X, MoreHorizontal, Eye, EyeOff, Search, Download } from "lucide-react";
+import { LayoutDashboard, Package, Users, DollarSign, Bell, MessageSquare, Settings, Sun, Moon, Globe, User, UserPlus, Camera, CreditCard, Plus, Pencil, Trash2, X, MoreHorizontal, Eye, EyeOff, Search, Download } from "lucide-react";
 import { Card, CardContent } from "@/src/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/src/components/ui/table";
 import { Badge } from "@/src/components/ui/badge";
@@ -21,6 +21,7 @@ import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { DtMessenger } from "@/src/components/dt-messenger";
 import { useLang } from "@/src/lib/lang";
+import { downloadCommissionInvoicePdf } from "@/src/lib/pdf-documents";
 
 const itemDefs = [
   { key: "overview", labelKey: "sidebar_overview_admin", icon: LayoutDashboard },
@@ -28,6 +29,7 @@ const itemDefs = [
   { key: "partners", labelKey: "sidebar_partners_admin", icon: Users },
   { key: "subscriptions", labelKey: "sidebar_subscriptions_admin", icon: CreditCard },
   { key: "finance", labelKey: "sidebar_finance_admin", icon: DollarSign },
+  { key: "manual", labelKey: "sidebar_manual_admin", icon: UserPlus },
   { key: "notifications", labelKey: "sidebar_notif_admin", icon: Bell },
   { key: "messages", labelKey: "sidebar_messages", icon: MessageSquare },
   { key: "profile", labelKey: "sidebar_profile", icon: User },
@@ -283,6 +285,19 @@ export default function AdminDashboard() {
     const link = document.createElement("a"); link.href = url; link.download = "suivi-financier.csv"; link.click(); URL.revokeObjectURL(url);
   };
   const [, forceUpdate] = useState(0);
+
+  const handleDownloadFinanceInvoice = async () => {
+    try {
+      await downloadCommissionInvoicePdf(
+        { revenue: 62400000, commissions: 8100000, toPay: 3600000 },
+        lang,
+      );
+      toast.success(t("pdf_generated_admin"));
+    } catch {
+      toast.error(t("pdf_error"));
+    }
+  };
+
   return (
     <DashboardShell title={t("admin_title")} items={items} active={active} onChange={setActive}>
       {active === "overview" && (
@@ -681,7 +696,20 @@ export default function AdminDashboard() {
             <div className="p-4 rounded-lg bg-[#EA580C]/10"><div className="text-xs text-muted-foreground">{t("finance_commissions")}</div><div className="text-xl font-bold text-[#EA580C]">{commissions.toLocaleString()} {t("fcfa")}</div></div>
             <div className="p-4 rounded-lg bg-[#EA580C]/20"><div className="text-xs text-muted-foreground">{t("finance_to_pay")}</div><div className="text-xl font-bold">{(revenue - commissions).toLocaleString()} {t("fcfa")}</div></div>
           </div>
-          <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={downloadFinanceCsv}><Download size={16} className="mr-2" />{lang === "en" ? "Export financial report (CSV)" : "Exporter le rapport financier (CSV)"}</Button>
+          <div className="flex flex-wrap gap-2">
+            <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={downloadFinanceCsv}><Download size={16} className="mr-2" />{lang === "en" ? "Export financial report (CSV)" : "Exporter le rapport financier (CSV)"}</Button>
+            <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={handleDownloadFinanceInvoice}>{t("edit_pdf_btn")}</Button>
+          </div>
+        </CardContent></Card>
+      )}
+
+      {active === "manual" && (
+        <Card><CardContent className="p-6 max-w-xl space-y-3">
+          <h3 className="font-bold mb-2">{t("manual_heading")}</h3>
+          <div className="grid grid-cols-2 gap-3"><div><Label>{t("manual_first_name")}</Label><Input /></div><div><Label>{t("manual_last_name")}</Label><Input /></div></div>
+          <div><Label>{t("manual_phone")}</Label><Input /></div>
+          <div><Label>{t("manual_pack")}</Label><Input placeholder={t("manual_pack_placeholder")} /></div>
+          <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={() => toast.success(t("manual_registered"))}>{t("manual_register_btn")}</Button>
         </CardContent></Card>
       )}
 

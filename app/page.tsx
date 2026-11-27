@@ -70,7 +70,8 @@ export default function HomePage() {
   const [searchBudget, setSearchBudget] = useState("");
   const [searchType, setSearchType] = useState("");
   const allPacks = getPublicPacks();
-  const filteredPacks = packCat === "Tous" ? allPacks : allPacks.filter((p) => p.category === packCat);
+  const publicPacks = allPacks.filter((p) => p.type !== "circuit");
+  const filteredPacks = packCat === "Tous" ? publicPacks : publicPacks.filter((p) => p.category === packCat);
 
   const reserve = (id: string, isCircuit?: boolean) => {
     const user = getCurrentUser();
@@ -298,13 +299,42 @@ export default function HomePage() {
                       <span className="text-muted-foreground flex items-center gap-1"><Clock size={12} />{c.duration}</span>
                       <span className="font-bold text-[#EA580C]">{c.price.toLocaleString()} {t("fcfa")}</span>
                     </div>
-                    <Button size="sm" onClick={() => reserve(c.id, true)} className="w-full bg-[#EA580C] hover:bg-[#C2410C]">
-                      {t("reserve_btn")}
-                    </Button>
+                    <div className="flex gap-2">
+                      <Button size="sm" variant="outline" onClick={() => router.push(`/offers/${c.id}`)} className="flex-1">
+                        {t("circuit_details")}
+                      </Button>
+                      <Button size="sm" onClick={() => reserve(c.id, true)} className="flex-1 bg-[#EA580C] hover:bg-[#C2410C]">
+                        {t("reserve_btn")}
+                      </Button>
+                    </div>
                   </CardContent>
                 </Card>
               );
             })}
+            {/* Circuits personnalisés ajoutés par les agences */}
+            {allPacks.filter((p) => p.type === "circuit" && !CIRCUITS.some((c) => c.id === p.id)).map((c) => (
+              <Card key={c.id} className="overflow-hidden hover:shadow-xl transition-all p-0 bg-card group">
+                <div className="aspect-[4/3] overflow-hidden">
+                  <img src={c.image} alt={c.name} className="w-full h-full object-cover group-hover:scale-110 transition duration-500" />
+                </div>
+                <CardContent className="p-4">
+                  <h3 className="font-bold mb-1">{c.name}</h3>
+                  <p className="text-xs text-muted-foreground line-clamp-2 mb-3">{c.desc}</p>
+                  <div className="flex justify-between items-center text-sm mb-3">
+                    <span className="text-muted-foreground flex items-center gap-1"><Clock size={12}/>{c.duration}</span>
+                    <span className="font-bold text-[#EA580C]">{c.price.toLocaleString()} {t("fcfa")}</span>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button size="sm" variant="outline" onClick={() => router.push(`/offers/${c.id}`)} className="flex-1">
+                      {t("circuit_details")}
+                    </Button>
+                    <Button size="sm" onClick={() => reserve(c.id)} className="flex-1 bg-[#EA580C] hover:bg-[#C2410C]">
+                      {t("reserve_btn")}
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
           </div>
         </div>
       </section>
