@@ -18,6 +18,7 @@ export interface DtUser {
   city?: string;
   specialty?: string;     // guide
   languages?: string[];   // guide
+  guideId?: string;       // guide touristique
   plan?: string;          // agence
   verified?: boolean;
   accountStatus?: "active" | "suspended";
@@ -84,6 +85,7 @@ export const DEMO_ACCOUNTS: DtUser[] = [
     city: "Kribi",
     specialty: "Eco-tourisme & Randonnée",
     languages: ["Français", "Anglais", "Bassa"],
+    guideId: "g11",
     verified: true,
     createdAt: "2025-10-01",
   },
@@ -99,6 +101,7 @@ export const DEMO_ACCOUNTS: DtUser[] = [
     city: "Yaoundé",
     specialty: "Patrimoine culturel & Histoire",
     languages: ["Français", "Anglais", "Ewondo"],
+    guideId: "g4",
     verified: true,
     createdAt: "2025-09-20",
   },
@@ -417,6 +420,11 @@ export function updateProfile(updates: Partial<DtUser>): DtUser | null {
   return updated;
 }
 
+// ─── Récupérer tous les utilisateurs ───────────────────────────────────────
+export function getAllUsers(): DtUser[] {
+  return getUsers();
+}
+
 export function getUserById(id: string): DtUser | undefined {
   return getUsers().find((u) => u.id === id);
 }
@@ -449,10 +457,6 @@ export function getUsersByRoles(roles: UserRole[], options?: { includeInactive?:
   return getUsers().filter(
     (u) => roles.includes(u.role) && (options?.includeInactive || isAccountActive(u))
   );
-}
-
-export function getAllUsers(): DtUser[] {
-  return getUsers();
 }
 
 // ─── Redirection selon le rôle ────────────────────────────────────────────

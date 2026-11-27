@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { getCurrentUser, type DtUser } from "@/src/lib/auth-store";
-import { loadGuides, loadSavedMessages, sendMessage, type MessageData } from "@/src/lib/njangui-data";
+import { getCurrentUser, getAllUsers, getUserById, type DtUser } from "@/src/lib/auth-store";
+import { AGENCIES, getAllReservations, getMessagesBetween, loadGuides, loadSavedMessages, loadSavedReservations, sendMessage, type MessageData } from "@/src/lib/njangui-data";
 import {
   canonicalUserId,
   getAdminDirectoryContacts,
@@ -56,6 +56,7 @@ export function DtMessenger({ agencyId, initialContactId, contactNonce }: DtMess
   const [conversationSearch, setConversationSearch] = useState("");
   const [messagesReady, setMessagesReady] = useState(false);
   const [directoryTick, setDirectoryTick] = useState(0);
+  const [availableContacts, setAvailableContacts] = useState<DtUser[]>([]);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const isTouristAgencyDirectory = !!agencyId;
@@ -174,18 +175,49 @@ export function DtMessenger({ agencyId, initialContactId, contactNonce }: DtMess
 
   useEffect(() => {
     const u = getCurrentUser();
-    Promise.all([loadSavedMessages(), loadGuides()]).then(() => {
+    let firstLoad = true;
+
+    const refresh = async () => {
+      await Promise.all([loadSavedMessages(), loadGuides(), loadSavedReservations(true)]);
       setUser(u);
       setMessagesReady(true);
-      setDirectoryTick((t) => t + 1);
+      setDirectoryTick((tick) => tick + 1);
       if (!u) return;
+
       const conversations = getConversationsForUser(u);
       setConvs(conversations);
 
-      // Chargement direct de /dashboard/agency?dm=<contactId>
-      const directContact = new URLSearchParams(window.location.search).get("dm");
-      if (directContact) selectContact(directContact, conversations);
-    }).catch(() => setMessagesReady(true));
+      // Chargement direct de /dashboard/agency?dm=<contactId> (une seule fois)
+      if (firstLoad) {
+        firstLoad = false;
+        const directContact = new URLSearchParams(window.location.search).get("dm");
+        if (directContact) selectContact(directContact, conversations);
+      }
+
+      // Contacts guide/touriste déduits des réservations
+      const reservations = getAllReservations();
+      let contacts: DtUser[] = [];
+      if (u.role === "guide") {
+        const guideId = u.guideId ?? (u.email.includes("mboma") ? "g11" : u.email.includes("fouda") ? "g4" : "");
+        const touristIds = reservations
+          .filter(r => r.guideId === guideId || r.guideName?.includes(u.firstName))
+          .map(r => r.userId);
+        contacts = getAllUsers().filter(person => person.role === "tourist" && touristIds.includes(person.id));
+      } else if (u.role === "tourist") {
+        const guideNames = reservations
+          .filter(r => r.userId === u.id)
+          .map(r => r.guideName)
+          .filter(Boolean) as string[];
+        contacts = getAllUsers().filter(person =>
+          person.role === "guide" && (person.guideId === reservations.find(r => r.userId === u.id)?.guideId || guideNames.includes(`${person.firstName} ${person.lastName}`))
+        );
+      }
+      setAvailableContacts(contacts);
+    };
+
+    refresh().catch(() => setMessagesReady(true));
+    const interval = window.setInterval(() => { refresh().catch(() => {}); }, 4000);
+    return () => window.clearInterval(interval);
   }, []);
 
   // Clic sur « Contacter » depuis une liste du dashboard : le messenger est déjà monté.
@@ -233,11 +265,23 @@ export function DtMessenger({ agencyId, initialContactId, contactNonce }: DtMess
 
   function getOtherUserInfo(otherId: string) {
     const contact = getContactById(otherId);
-    return {
-      name: contact?.name ?? otherId,
-      avatar: contact?.avatar ?? "",
-      subtitle: contact?.subtitle,
-    };
+    if (contact) {
+      return {
+        name: contact.name,
+        avatar: contact.avatar ?? "",
+        subtitle: contact.subtitle,
+      };
+    }
+    const knownUser = getUserById(otherId);
+    if (knownUser) {
+      return {
+        name: knownUser.companyName ?? `${knownUser.firstName} ${knownUser.lastName}`,
+        avatar: knownUser.avatar ?? "",
+      };
+    }
+    const agency = AGENCIES.find(a => a.id === otherId || (a as any).userId === otherId);
+    if (agency) return { name: agency.name, avatar: agency.logo };
+    return { name: otherId, avatar: "" };
   }
 
   function openConversation(contact: MessageContact) {
@@ -361,6 +405,40 @@ export function DtMessenger({ agencyId, initialContactId, contactNonce }: DtMess
             })
           )}
         </div>
+
+        {availableContacts.length > 0 && (
+          <div className="border-b p-3 space-y-2">
+            <div className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+              {user.role === "guide" ? "Touristes à contacter" : "Mes guides"}
+            </div>
+            {availableContacts.map(contact => (
+              <button
+                key={contact.id}
+                type="button"
+                onClick={() => {
+                  setSelectedConv({ withUserId: contact.id });
+                  setShowMobileList(false);
+                  setMessages(getMessagesBetween(user.id, contact.id));
+                }}
+                className="w-full flex items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-muted/60"
+              >
+                {contact.avatar ? (
+                  <img src={contact.avatar} alt="" className="w-8 h-8 rounded-full object-cover" />
+                ) : (
+                  <div className="w-8 h-8 rounded-full bg-[#EA580C]/10 text-[#EA580C] flex items-center justify-center text-xs font-bold">
+                    {contact.firstName.charAt(0)}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold truncate">
+                    {contact.companyName ?? `${contact.firstName} ${contact.lastName}`}
+                  </div>
+                  <div className="text-[10px] text-muted-foreground">{contact.specialty ?? (contact.role === "tourist" ? "Touriste" : "Guide")}</div>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Message thread */}
