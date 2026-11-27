@@ -174,8 +174,8 @@ export function DtMessenger({ agencyId, initialContactId, contactNonce }: DtMess
 
   useEffect(() => {
     const u = getCurrentUser();
-    setUser(u);
     Promise.all([loadSavedMessages(), loadGuides()]).then(() => {
+      setUser(u);
       setMessagesReady(true);
       setDirectoryTick((t) => t + 1);
       if (!u) return;
@@ -191,7 +191,10 @@ export function DtMessenger({ agencyId, initialContactId, contactNonce }: DtMess
   // Clic sur « Contacter » depuis une liste du dashboard : le messenger est déjà monté.
   useEffect(() => {
     if (!messagesReady || !user || !initialContactId) return;
-    selectContact(initialContactId, getConversationsForUser(user));
+    const timer = window.setTimeout(() => {
+      selectContact(initialContactId, getConversationsForUser(user));
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [initialContactId, contactNonce, messagesReady, user]);
 
   useEffect(() => {

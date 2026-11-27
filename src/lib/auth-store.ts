@@ -421,10 +421,6 @@ export function getUserById(id: string): DtUser | undefined {
   return getUsers().find((u) => u.id === id);
 }
 
-export function getAllUsers(): DtUser[] {
-  return getUsers();
-}
-
 export function updateUserById(id: string, updates: Partial<DtUser>): DtUser | null {
   const users = getUsers();
   const idx = users.findIndex((u) => u.id === id);
@@ -453,6 +449,10 @@ export function getUsersByRoles(roles: UserRole[], options?: { includeInactive?:
   return getUsers().filter(
     (u) => roles.includes(u.role) && (options?.includeInactive || isAccountActive(u))
   );
+}
+
+export function getAllUsers(): DtUser[] {
+  return getUsers();
 }
 
 // ─── Redirection selon le rôle ────────────────────────────────────────────
