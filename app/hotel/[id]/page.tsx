@@ -1,16 +1,15 @@
 "use client";
+import { DtImage } from "@/src/components/ui/dt-image";
 
 import { use, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DtNavbar, DtFooter } from "@/src/components/dt-navbar";
-import { Card, CardContent } from "@/src/components/ui/card";
+import { Card } from "@/src/components/ui/card";
 import { Button } from "@/src/components/ui/button";
 import { HOTELS_NEARBY } from "@/src/lib/njangui-data";
 import { MapPin, Star, Home, ArrowLeft } from "lucide-react";
-import { useLang } from "@/src/lib/lang";
 
 export default function HotelDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const { t } = useLang();
   const resolvedParams = use(params);
   const router = useRouter();
   const hotel = HOTELS_NEARBY.find(h => h.id === resolvedParams.id);
@@ -23,7 +22,7 @@ export default function HotelDetailPage({ params }: { params: Promise<{ id: stri
         <div className="flex-1 flex items-center justify-center">
           <Card className="p-8 text-center max-w-md">
             <h2 className="text-xl font-bold text-foreground mb-2">Hôtel introuvable</h2>
-            <p className="text-sm text-muted-foreground mb-4">Cet hôtel n'existe pas ou a été retiré.</p>
+            <p className="text-sm text-muted-foreground mb-4">Cet hôtel n&apos;existe pas ou a été retiré.</p>
             <Button variant="outline" onClick={() => router.back()}>Retour</Button>
           </Card>
         </div>
@@ -48,7 +47,7 @@ export default function HotelDetailPage({ params }: { params: Promise<{ id: stri
           <div className="md:col-span-3">
             <div className="w-full h-72 md:h-96 rounded-xl overflow-hidden bg-muted">
               {hotel.image && (
-                <img src={hotel.image} alt={hotel.name} className="w-full h-full object-cover" />
+                <DtImage src={hotel.image} alt={hotel.name} className="w-full h-full object-cover" />
               )}
             </div>
           </div>
@@ -71,7 +70,7 @@ export default function HotelDetailPage({ params }: { params: Promise<{ id: stri
               <span className="text-sm text-muted-foreground">({hotel.rooms} chambres)</span>
             </div>
 
-            <div className="text-2xl font-bold text-[#EA580C]">
+            <div className="text-2xl font-bold text-brand">
               {hotel.pricePerNight.toLocaleString()} FCFA <span className="text-sm text-muted-foreground font-normal">/nuit</span>
             </div>
 
@@ -79,7 +78,7 @@ export default function HotelDetailPage({ params }: { params: Promise<{ id: stri
               <div>
                 <p className="text-sm text-foreground leading-relaxed">{displayDesc}</p>
                 {descTruncated && (
-                  <button onClick={() => setShowFullDesc(!showFullDesc)} className="text-xs text-[#EA580C] hover:underline mt-1">
+                  <button onClick={() => setShowFullDesc(!showFullDesc)} className="text-xs text-brand hover:underline mt-1">
                     {showFullDesc ? "Voir moins" : "Lire la suite"}
                   </button>
                 )}
@@ -87,7 +86,7 @@ export default function HotelDetailPage({ params }: { params: Promise<{ id: stri
             )}
 
             <div className="flex gap-3 pt-2">
-              <Button className="flex-1 bg-[#EA580C] hover:bg-[#C2410C]" onClick={() => router.back()}>
+              <Button className="flex-1 bg-brand hover:bg-brand-dark" onClick={() => router.back()}>
                 <Home size={16} className="mr-1" /> Réserver
               </Button>
             </div>

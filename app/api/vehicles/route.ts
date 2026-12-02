@@ -1,34 +1,21 @@
 import { NextResponse } from "next/server";
-import { promises as fs } from "fs";
-import path from "path";
+import { authorize } from "@/src/lib/server/auth";
+import { ownsTransportResource } from "@/src/lib/server/scope";
+import { dataFile, readJson, updateJson } from "@/src/lib/server/store";
+import {
+  idSchema,
+  parseJson,
+  vehicleSchema,
+  vehicleUpdateSchema,
+} from "@/src/lib/server/validation";
 
-const DATA_FILE = path.join(process.cwd(), "data", "vehicles.json");
+const DATA_FILE = dataFile("vehicles.json");
+type Vehicle = Record<string, unknown> & { id?: string; company?: string };
 
-interface VehicleData {
-  id: string;
-  plate: string;
-  type: string;
-  capacity: number;
-  status: string;
-  company: string;
-  createdAt: string;
-}
+const forbidden = () => NextResponse.json({ error: "forbidden" }, { status: 403 });
+const notFound = () => NextResponse.json({ error: "Véhicule introuvable" }, { status: 404 });
 
-async function readVehicles(): Promise<VehicleData[]> {
-  try {
-    const raw = await fs.readFile(DATA_FILE, "utf-8");
-    return JSON.parse(raw);
-  } catch {
-    return [];
-  }
-}
-
-async function writeVehicles(data: VehicleData[]) {
-  await fs.mkdir(path.dirname(DATA_FILE), { recursive: true });
-  await fs.writeFile(DATA_FILE, JSON.stringify(data, null, 2), "utf-8");
-}
-
-function nextVehicleId(vehicles: VehicleData[]): string {
+function nextVehicleId(vehicles: Vehicle[]): string {
   const max = vehicles.reduce((acc, v) => {
     const match = /^V-(\d+)$/.exec(v.id ?? "");
     return match ? Math.max(acc, Number(match[1])) : acc;
@@ -36,49 +23,75 @@ function nextVehicleId(vehicles: VehicleData[]): string {
   return `V-${String(max + 1).padStart(3, "0")}`;
 }
 
+/** Catalogue public des véhicules. */
 export async function GET() {
-  return NextResponse.json(await readVehicles());
+  return NextResponse.json(await readJson<Vehicle[]>(DATA_FILE, []));
 }
 
 export async function POST(request: Request) {
-  const body = await request.json();
-  const vehicles = await readVehicles();
-  const vehicle: VehicleData = {
-    id: nextVehicleId(vehicles),
-    plate: String(body.plate ?? "").trim().toUpperCase(),
-    type: String(body.type ?? "").trim(),
-    capacity: Number(body.capacity) || 0,
-    status: "Disponible",
-    company: String(body.company ?? "").trim(),
-    createdAt: new Date().toISOString(),
-  };
-  if (!vehicle.plate || !vehicle.type || !vehicle.company || vehicle.capacity <= 0) {
-    return NextResponse.json({ error: "Champs obligatoires manquants" }, { status: 400 });
-  }
-  vehicles.push(vehicle);
-  await writeVehicles(vehicles);
+  const { user, response } = await authorize(request, ["agence-voyages", "admin"]);
+  if (response) return response;
+
+  const { data, response: invalid } = await parseJson(request, vehicleSchema);
+  if (invalid) return invalid;
+  const input = data! as Vehicle;
+  if (!ownsTransportResource(user!, input.company)) return forbidden();
+
+  let vehicle: Vehicle | undefined;
+  await updateJson<Vehicle[]>(DATA_FILE, [], (vehicles) => {
+    vehicle = {
+      ...input,
+      plate: String(input.plate).trim().toUpperCase(),
+      id: nextVehicleId(vehicles),
+      status: "Disponible",
+      createdAt: new Date().toISOString(),
+    };
+    return [...vehicles, vehicle];
+  });
   return NextResponse.json(vehicle, { status: 201 });
 }
 
 export async function PUT(request: Request) {
-  const { id, updates } = await request.json();
-  const vehicles = await readVehicles();
-  const index = vehicles.findIndex((v) => v.id === id);
-  if (index === -1) {
-    return NextResponse.json({ error: "Véhicule introuvable" }, { status: 404 });
-  }
-  vehicles[index] = { ...vehicles[index], ...updates, id };
-  await writeVehicles(vehicles);
-  return NextResponse.json(vehicles[index]);
+  const { user, response } = await authorize(request, ["agence-voyages", "admin"]);
+  if (response) return response;
+
+  const { data, response: invalid } = await parseJson(request, vehicleUpdateSchema);
+  if (invalid) return invalid;
+  const { id, updates } = data!;
+
+  let updated: Vehicle | undefined;
+  const result = await updateJson<Vehicle[]>(DATA_FILE, [], (vehicles) => {
+    const index = vehicles.findIndex((item) => item.id === id);
+    if (index === -1) return null;
+    const existing = vehicles[index];
+    if (!ownsTransportResource(user!, existing.company)) return undefined;
+    if (updates.company !== undefined && !ownsTransportResource(user!, updates.company)) {
+      return undefined;
+    }
+    updated = { ...existing, ...updates, id };
+    const next = [...vehicles];
+    next[index] = updated;
+    return next;
+  });
+  if (result === undefined) return forbidden();
+  if (result === null) return notFound();
+  return NextResponse.json(updated);
 }
 
 export async function DELETE(request: Request) {
-  const { id } = await request.json();
-  const vehicles = await readVehicles();
-  const next = vehicles.filter((v) => v.id !== id);
-  if (next.length === vehicles.length) {
-    return NextResponse.json({ error: "Véhicule introuvable" }, { status: 404 });
-  }
-  await writeVehicles(next);
+  const { user, response } = await authorize(request, ["agence-voyages", "admin"]);
+  if (response) return response;
+
+  const { data, response: invalid } = await parseJson(request, idSchema);
+  if (invalid) return invalid;
+
+  const result = await updateJson<Vehicle[]>(DATA_FILE, [], (vehicles) => {
+    const target = vehicles.find((item) => item.id === data!.id);
+    if (!target) return null;
+    if (!ownsTransportResource(user!, target.company)) return undefined;
+    return vehicles.filter((item) => item.id !== data!.id);
+  });
+  if (result === undefined) return forbidden();
+  if (result === null) return notFound();
   return NextResponse.json({ success: true });
 }

@@ -1,4 +1,5 @@
 "use client";
+import { DtImage } from "@/src/components/ui/dt-image";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -17,45 +18,6 @@ import {
   Search, MapPin, Clock, Star, ChevronLeft, ChevronRight,
   Plane, Compass, Hotel, Building2, ArrowRight, Shield
 } from "lucide-react";
-
-const HOTELS_LIST = [
-  {
-    id: "hotel-ilomba",
-    name: "L'Hôtel Ilomba",
-    city: "Kribi",
-    image: encodeURI("/images/hotels/L'Hôtel Ilomba (Kribi).jpeg"),
-    desc: "Confort moderne et accueil chaleureux près de la côte de Kribi.",
-    price: 45000,
-    rating: 4.7,
-  },
-  {
-    id: "hotel-bobende",
-    name: "Le Fini Hotel Bobende",
-    city: "Limbé",
-    image: encodeURI("/images/hotels/Le Fini Hotel Bobende (Limbé).jpg"),
-    desc: "Détente et brise marine à Limbé dans un cadre agréable.",
-    price: 55000,
-    rating: 4.8,
-  },
-  {
-    id: "hotel-artisanat",
-    name: "L'Hôtel de l'Artisanat",
-    city: "Foumban",
-    image: encodeURI("/images/hotels/L'Hôtel de l'Artisanat (Foumban).webp"),
-    desc: "Charme authentique et décoration inspirée des traditions de Foumban.",
-    price: 38000,
-    rating: 4.6,
-  },
-  {
-    id: "hotel-bouba",
-    name: "Le Bouba Ndjida Safari Lodge",
-    city: "Nord",
-    image: encodeURI("/images/hotels/Le Bouba Ndjida Safari Lodge.jpeg"),
-    desc: "Évasion nature et sérénité aux portes des grands espaces du Nord.",
-    price: 62000,
-    rating: 4.9,
-  },
-];
 
 export default function HomePage() {
   useOffersLoader();
@@ -87,8 +49,8 @@ export default function HomePage() {
       {/* ── HERO ── */}
       <section className="relative overflow-hidden text-white py-20 md:py-32">
         <div className="absolute inset-0">
-          <img src="https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&q=80&w=2000" alt="Plage du Cameroun" className="w-full h-full object-cover" />
-          <div className="absolute inset-0 bg-gradient-to-br from-[#9A3412]/50 via-[#9A3412]/40 to-[#EA580C]/50" />
+          <DtImage src="https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&q=80&w=2000" alt="Plage du Cameroun" className="w-full h-full object-cover" />
+          <div className="absolute inset-0 bg-gradient-to-br from-brand-darker/50 via-brand-darker/40 to-brand/50" />
         </div>
         <div className="relative max-w-6xl mx-auto px-5 text-center">
           <Badge className="bg-white/20 text-white border-white/30 mb-6 px-4 py-1.5 text-sm backdrop-blur">
@@ -96,7 +58,7 @@ export default function HomePage() {
           </Badge>
           <h1 className="text-5xl md:text-7xl font-bold mb-4 leading-tight" style={{ fontFamily: "'Playfair Display', serif" }}>
             {t("hero_discover")}{" "}
-            <em className="text-transparent bg-clip-text bg-gradient-to-r from-[#FB923C] to-[#FDBA74]" style={{ fontStyle: "italic" }}>
+            <em className="text-transparent bg-clip-text bg-gradient-to-r from-brand-lighter to-brand-soft" style={{ fontStyle: "italic" }}>
               {t("hero_cameroun")}
             </em>
           </h1>
@@ -105,7 +67,7 @@ export default function HomePage() {
           </p>
 
           {/* Search bar */}
-          <Card className="max-w-5xl mx-auto bg-background text-foreground p-4 md:p-5 shadow-2xl rounded-2xl border-t-4 border-[#EA580C]">
+          <Card className="max-w-5xl mx-auto bg-background text-foreground p-4 md:p-5 shadow-2xl rounded-2xl border-t-4 border-brand">
             <CardContent className="p-0 grid md:grid-cols-5 gap-3">
               <Input placeholder={t("hero_dest_placeholder")} id="hero-destination"
                 value={searchDest} onChange={(e) => setSearchDest(e.target.value)} />
@@ -126,13 +88,14 @@ export default function HomePage() {
                 onClick={() => {
                   const params = new URLSearchParams();
                   if (searchDest) params.set("destination", searchDest);
+                  if (searchDate) params.set("date", searchDate);
                   if (searchBudget) params.set("maxPrice", searchBudget);
                   if (searchType) params.set("category", searchType);
                   const qs = params.toString();
                   toast.info(t("hero_searching"));
                   router.push(qs ? `/search?${qs}` : "/search");
                 }}
-                className="bg-[#EA580C] hover:bg-[#C2410C] text-white font-bold"
+                className="bg-brand hover:bg-brand-dark text-white font-bold"
                 id="hero-search-btn"
               >
                 <Search size={16} /> {t("hero_search")}
@@ -143,7 +106,7 @@ export default function HomePage() {
       </section>
 
       {/* ── BANDEAU VALEURS ── */}
-      <section className="bg-gradient-to-r from-[#EA580C]/5 to-[#F97316]/10 border-y border-[#EA580C]/10 py-8">
+      <section className="bg-gradient-to-r from-brand/5 to-brand-light/10 border-y border-brand/10 py-8">
         <div className="max-w-6xl mx-auto px-5 grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
           {[
             { icon: Compass, label: t("value_custom_trips"), sub: t("value_configurator") },
@@ -152,8 +115,8 @@ export default function HomePage() {
             { icon: Shield, label: t("value_secure_payment"), sub: t("value_om_mtn_card") },
           ].map((v, i) => (
             <div key={i} className="flex flex-col items-center gap-2 p-4 rounded-xl hover:bg-accent hover:shadow-md transition-all">
-              <div className="w-12 h-12 rounded-full bg-[#EA580C]/10 flex items-center justify-center">
-                <v.icon size={22} className="text-[#EA580C]" />
+              <div className="w-12 h-12 rounded-full bg-brand/10 flex items-center justify-center">
+                <v.icon size={22} className="text-brand" />
               </div>
               <span className="text-sm font-bold text-foreground">{v.label}</span>
               <span className="text-xs text-muted-foreground">{v.sub}</span>
@@ -167,31 +130,31 @@ export default function HomePage() {
         <div className="flex flex-wrap items-end justify-between mb-10 gap-4">
           <div>
             <h2 className="text-3xl md:text-4xl font-bold text-foreground" style={{ fontFamily: "'Playfair Display', serif" }}>
-              {t("agencies_title")} <span className="text-[#EA580C]">{t("agencies_highlight")}</span>
+              {t("agencies_title")} <span className="text-brand">{t("agencies_highlight")}</span>
             </h2>
             <p className="text-muted-foreground mt-1">{t("agencies_desc")}</p>
           </div>
-          <Button onClick={() => router.push("/pricing")} variant="outline" className="border-[#EA580C] text-[#EA580C] hover:bg-[#EA580C] hover:text-white">
+          <Button onClick={() => router.push("/pricing")} variant="outline" className="border-brand text-brand hover:bg-brand hover:text-white">
             <Building2 size={16} /> {t("agencies_partner_cta")} <ArrowRight size={16} />
           </Button>
         </div>
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {getActiveAgencies().map((a) => (
-            <Card key={a.id} className="hover:shadow-xl transition-all border-t-4 border-[#EA580C] group">
+            <Card key={a.id} className="hover:shadow-xl transition-all border-t-4 border-brand group">
               <CardContent className="p-5 text-center">
-                <img src={(a.userId && a.userId === currentUser?.id && currentUser.avatar) || a.logo} alt={a.name} className="w-16 h-16 mx-auto rounded-full object-cover ring-4 ring-[#EA580C]/10 group-hover:ring-[#EA580C]/30 transition" />
+                <DtImage src={(a.userId && a.userId === currentUser?.id && currentUser.avatar) || a.logo} alt={a.name} className="w-16 h-16 mx-auto rounded-full object-cover ring-4 ring-brand/10 group-hover:ring-brand/30 transition" />
                 <h3 className="font-bold mt-3 text-foreground">{a.name}</h3>
                 <div className="text-xs text-muted-foreground flex items-center justify-center gap-1 mt-1">
                   <MapPin size={12} /> {a.city}
                 </div>
                 <p className="text-sm text-muted-foreground mt-2 line-clamp-2">{a.desc}</p>
                 <div className="flex justify-between items-center mt-3 text-xs">
-                  <span className="flex items-center gap-1 text-[#EA580C] font-semibold">
-                    <Star size={12} className="fill-[#EA580C]" /> {a.rating}
+                  <span className="flex items-center gap-1 text-brand font-semibold">
+                    <Star size={12} className="fill-brand" /> {a.rating}
                   </span>
                   <span className="text-muted-foreground">{getPublicPacks().filter(p => p.agencyId === a.id).length} {t("offers_count")}</span>
                 </div>
-                <Button size="sm" variant="outline" className="w-full mt-4 border-[#EA580C] text-[#EA580C] hover:bg-[#EA580C] hover:text-white"
+                <Button size="sm" variant="outline" className="w-full mt-4 border-brand text-brand hover:bg-brand hover:text-white"
                   onClick={() => router.push(`/search?agency=${a.id}`)}>
                   {t("view_offers")}
                 </Button>
@@ -207,14 +170,14 @@ export default function HomePage() {
           <div className="flex flex-wrap items-end justify-between mb-8 gap-4">
             <div>
               <h2 className="text-3xl md:text-4xl font-bold" style={{ fontFamily: "'Playfair Display', serif" }}>
-                {t("our_packs_title")} <span className="text-[#EA580C]">{t("our_packs_highlight")}</span>
+                {t("our_packs_title")} <span className="text-brand">{t("our_packs_highlight")}</span>
               </h2>
               <p className="text-muted-foreground mt-1">{t("our_packs_desc")}</p>
             </div>
             <div className="flex gap-2 flex-wrap">
               {[{ key: "Tous", label: t("filter_all") }, { key: "Aventure", label: t("filter_aventure") }, { key: "Luxe", label: t("filter_luxe") }, { key: "Détente", label: t("filter_detente") }].map((c) => (
                 <Button key={c.key} size="sm" onClick={() => setPackCat(c.key)}
-                  className={packCat === c.key ? "bg-[#EA580C] text-white" : "bg-background border border-[#EA580C]/30 text-foreground hover:bg-[#EA580C]/10"}>
+                  className={packCat === c.key ? "bg-brand text-white" : "bg-background border border-brand/30 text-foreground hover:bg-brand/10"}>
                   {c.label}
                 </Button>
               ))}
@@ -222,26 +185,26 @@ export default function HomePage() {
           </div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredPacks.map((p) => (
-              <Card key={p.id} className="overflow-hidden hover:shadow-xl transition-all group p-0 border-t-2 border-[#EA580C]">
+              <Card key={p.id} className="overflow-hidden hover:shadow-xl transition-all group p-0 border-t-2 border-brand">
                 <div className="aspect-[16/10] overflow-hidden">
-                  <img src={p.image} alt={p.name} className="w-full h-full object-cover group-hover:scale-105 transition duration-500" />
+                  <DtImage src={p.image} alt={p.name} className="w-full h-full object-cover group-hover:scale-105 transition duration-500" />
                 </div>
                 <CardContent className="p-5">
                   <div className="flex justify-between items-start mb-2">
                     <h3 className="font-bold text-lg">{p.name}</h3>
-                    <Badge className="bg-[#EA580C] text-white text-xs">{p.category}</Badge>
+                    <Badge className="bg-brand text-white text-xs">{p.category}</Badge>
                   </div>
                   <p className="text-sm text-muted-foreground mb-4 line-clamp-2">{p.desc}</p>
                   <div className="flex items-center justify-between text-sm">
                     <span className="flex items-center gap-1 text-muted-foreground"><Clock size={14} />{p.duration}</span>
-                    <span className="font-bold text-[#EA580C] text-lg">{p.price.toLocaleString()} {t("fcfa")}</span>
+                    <span className="font-bold text-brand text-lg">{p.price.toLocaleString()} {t("fcfa")}</span>
                   </div>
                   <div className="flex gap-2 mt-4">
-                    <Button variant="outline" size="sm" className="flex-1 border-[#EA580C] text-[#EA580C]"
+                    <Button variant="outline" size="sm" className="flex-1 border-brand text-brand"
                       onClick={() => router.push(`/offers/${p.id}`)}>
                       {t("details_btn")}
                     </Button>
-                    <Button size="sm" className="flex-1 bg-[#EA580C] hover:bg-[#C2410C]" onClick={() => reserve(p.id)}>
+                    <Button size="sm" className="flex-1 bg-brand hover:bg-brand-dark" onClick={() => reserve(p.id)}>
                       {t("reserve_btn")}
                     </Button>
                   </div>
@@ -256,7 +219,7 @@ export default function HomePage() {
       <section className="py-16">
         <div className="max-w-7xl mx-auto px-5">
           <h2 className="text-3xl md:text-4xl font-bold mb-2" style={{ fontFamily: "'Playfair Display', serif" }}>
-            {t("our_circuits_title")} <span className="text-[#EA580C]">{t("our_circuits_highlight")}</span>
+            {t("our_circuits_title")} <span className="text-brand">{t("our_circuits_highlight")}</span>
           </h2>
           <p className="text-muted-foreground mb-8">{t("our_circuits_desc")}</p>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -277,12 +240,11 @@ export default function HomePage() {
               }
 
               return (
-                <Card key={c.id} className="overflow-hidden hover:shadow-xl transition-all p-0 bg-card group border-t-2 border-[#EA580C]">
+                <Card key={c.id} className="overflow-hidden hover:shadow-xl transition-all p-0 bg-card group border-t-2 border-brand">
                   <div className="aspect-[4/3] overflow-hidden bg-black relative">
                     <video
                       src={videoSrc}
-                      preload="auto"
-                      autoPlay
+                      preload="metadata"
                       loop
                       muted
                       playsInline
@@ -292,18 +254,18 @@ export default function HomePage() {
                   <CardContent className="p-4">
                     <h3 className="font-bold mb-1">{c.name}</h3>
                     <p className="text-xs text-muted-foreground line-clamp-2 mb-2">{c.desc}</p>
-                    <p className="text-xs font-medium text-[#EA580C]/90 bg-[#EA580C]/5 rounded-lg p-2 mb-3">
+                    <p className="text-xs font-medium text-brand/90 bg-brand/5 rounded-lg p-2 mb-3">
                       {videoCaption}
                     </p>
                     <div className="flex justify-between items-center text-sm mb-3">
                       <span className="text-muted-foreground flex items-center gap-1"><Clock size={12} />{c.duration}</span>
-                      <span className="font-bold text-[#EA580C]">{c.price.toLocaleString()} {t("fcfa")}</span>
+                      <span className="font-bold text-brand">{c.price.toLocaleString()} {t("fcfa")}</span>
                     </div>
                     <div className="flex gap-2">
                       <Button size="sm" variant="outline" onClick={() => router.push(`/offers/${c.id}`)} className="flex-1">
                         {t("circuit_details")}
                       </Button>
-                      <Button size="sm" onClick={() => reserve(c.id, true)} className="flex-1 bg-[#EA580C] hover:bg-[#C2410C]">
+                      <Button size="sm" onClick={() => reserve(c.id, true)} className="flex-1 bg-brand hover:bg-brand-dark">
                         {t("reserve_btn")}
                       </Button>
                     </div>
@@ -315,20 +277,20 @@ export default function HomePage() {
             {allPacks.filter((p) => p.type === "circuit" && !CIRCUITS.some((c) => c.id === p.id)).map((c) => (
               <Card key={c.id} className="overflow-hidden hover:shadow-xl transition-all p-0 bg-card group">
                 <div className="aspect-[4/3] overflow-hidden">
-                  <img src={c.image} alt={c.name} className="w-full h-full object-cover group-hover:scale-110 transition duration-500" />
+                  <DtImage src={c.image} alt={c.name} className="w-full h-full object-cover group-hover:scale-110 transition duration-500" />
                 </div>
                 <CardContent className="p-4">
                   <h3 className="font-bold mb-1">{c.name}</h3>
                   <p className="text-xs text-muted-foreground line-clamp-2 mb-3">{c.desc}</p>
                   <div className="flex justify-between items-center text-sm mb-3">
                     <span className="text-muted-foreground flex items-center gap-1"><Clock size={12}/>{c.duration}</span>
-                    <span className="font-bold text-[#EA580C]">{c.price.toLocaleString()} {t("fcfa")}</span>
+                    <span className="font-bold text-brand">{c.price.toLocaleString()} {t("fcfa")}</span>
                   </div>
                   <div className="flex gap-2">
                     <Button size="sm" variant="outline" onClick={() => router.push(`/offers/${c.id}`)} className="flex-1">
                       {t("circuit_details")}
                     </Button>
-                    <Button size="sm" onClick={() => reserve(c.id)} className="flex-1 bg-[#EA580C] hover:bg-[#C2410C]">
+                    <Button size="sm" onClick={() => reserve(c.id)} className="flex-1 bg-brand hover:bg-brand-dark">
                       {t("reserve_btn")}
                     </Button>
                   </div>
@@ -343,17 +305,17 @@ export default function HomePage() {
       <section className="bg-muted/50 py-16">
         <div className="max-w-7xl mx-auto px-5">
           <h2 className="text-3xl md:text-4xl font-bold mb-8" style={{ fontFamily: "'Playfair Display', serif" }}>
-            {t("destinations_title")} <span className="text-[#F97316]">{t("destinations_highlight")}</span>
+            {t("destinations_title")} <span className="text-brand-light">{t("destinations_highlight")}</span>
           </h2>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             {DESTINATIONS.map((d) => (
               <button key={d.name} onClick={() => router.push(`/search?destination=${d.name}`)}
                 className="relative aspect-square rounded-2xl overflow-hidden group cursor-pointer text-left shadow-md hover:shadow-xl transition-all">
-                <img src={d.image} alt={d.name} className="w-full h-full object-cover group-hover:scale-110 transition duration-500" />
+                <DtImage src={d.image} alt={d.name} className="w-full h-full object-cover group-hover:scale-110 transition duration-500" />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
                 <div className="absolute bottom-3 left-3 right-3 text-white">
                   <div className="flex items-center gap-1.5">
-                    <MapPin size={14} className="text-[#FB923C]" />
+                    <MapPin size={14} className="text-brand-lighter" />
                     <span className="font-bold">{d.name}</span>
                   </div>
                 </div>
@@ -363,80 +325,20 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ── HÔTELS (SOUS DESTINATIONS PHARES) ── */}
-      <section className="py-16">
-        <div className="max-w-7xl mx-auto px-5">
-          <div className="flex flex-wrap items-end justify-between mb-8 gap-4">
-            <div>
-              <h2 className="text-3xl md:text-4xl font-bold text-foreground" style={{ fontFamily: "'Playfair Display', serif" }}>
-                Nos <span className="text-[#EA580C]">Hôtels</span> partenaires
-              </h2>
-              <p className="text-muted-foreground mt-1">
-                Des hébergements sélectionnés pour leur confort, leur accueil et leur proximité avec vos destinations.
-              </p>
-            </div>
-            <Button
-              variant="outline"
-              onClick={() => router.push("/search")}
-              className="border-[#EA580C] text-[#EA580C] hover:bg-[#EA580C] hover:text-white"
-            >
-              <Hotel size={16} className="mr-1.5" /> Voir tous les hébergements <ArrowRight size={16} className="ml-1" />
-            </Button>
-          </div>
-
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {HOTELS_LIST.map((h) => (
-              <Card key={h.id} className="overflow-hidden hover:shadow-xl transition-all p-0 bg-card group border-t-4 border-[#EA580C] rounded-2xl">
-                <div className="aspect-[4/3] overflow-hidden relative bg-muted">
-                  <img
-                    src={h.image}
-                    alt={h.name}
-                    className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-                  />
-                  <div className="absolute top-3 right-3 bg-background/95 backdrop-blur px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1 shadow">
-                    <Star size={12} className="fill-[#EA580C] text-[#EA580C]" />
-                    <span>{h.rating}</span>
-                  </div>
-                </div>
-                <CardContent className="p-4">
-                  <div className="flex items-center gap-1 text-xs text-muted-foreground mb-1">
-                    <MapPin size={12} className="text-[#EA580C]" />
-                    <span>{h.city}</span>
-                  </div>
-                  <h3 className="font-bold text-base text-foreground mb-1">{h.name}</h3>
-                  <p className="text-xs text-muted-foreground line-clamp-2 mb-3">{h.desc}</p>
-                  <div className="flex items-center justify-between text-sm mb-3">
-                    <span className="text-xs text-muted-foreground">À partir de</span>
-                    <span className="font-bold text-[#EA580C]">{h.price.toLocaleString()} {t("fcfa")}</span>
-                  </div>
-                  <Button
-                    size="sm"
-                    onClick={() => router.push(`/search?destination=${encodeURIComponent(h.city)}`)}
-                    className="w-full bg-[#EA580C] hover:bg-[#C2410C] text-white"
-                  >
-                    Découvrir l&apos;hôtel
-                  </Button>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* ── CONFIGURATEUR VOYAGE SUR MESURE ── */}
-      <section className="py-16 bg-gradient-to-br from-[#EA580C]/5 to-[#F97316]/10">
+      <section className="py-16 bg-gradient-to-br from-brand/5 to-brand-light/10">
         <div className="max-w-4xl mx-auto px-5">
           <h2 className="text-3xl md:text-4xl font-bold mb-2 text-center" style={{ fontFamily: "'Playfair Display', serif" }}>
-            {t("configurator_title")} <span className="text-[#EA580C]">{t("configurator_highlight")}</span>
+            {t("configurator_title")} <span className="text-brand">{t("configurator_highlight")}</span>
           </h2>
           <p className="text-center text-muted-foreground mb-8">{t("configurator_desc")}</p>
-          <Card className="p-6 md:p-8 border-t-4 border-[#EA580C] shadow-xl">
+          <Card className="p-6 md:p-8 border-t-4 border-brand shadow-xl">
             <div className="flex justify-between mb-8">
               {[t("step_destination"), t("step_accommodation"), t("step_transport"), t("step_activities")].map((s, i) => (
                 <div key={s} className="flex-1 flex flex-col items-center text-center">
                   <div className={`w-10 h-10 rounded-full flex items-center justify-center font-bold mb-2 transition-all ${
-                    i < step ? "bg-[#EA580C] text-white scale-110" :
-                    i === step ? "bg-[#EA580C] text-white ring-4 ring-[#EA580C]/30 scale-110" :
+                    i < step ? "bg-brand text-white scale-110" :
+                    i === step ? "bg-brand text-white ring-4 ring-brand/30 scale-110" :
                     "bg-muted text-muted-foreground"
                   }`}>{i + 1}</div>
                   <span className="text-xs font-semibold hidden sm:block text-muted-foreground">{s}</span>
@@ -475,8 +377,8 @@ export default function HomePage() {
             <div className="flex justify-between mt-6">
               <Button variant="outline" onClick={() => setStep(Math.max(0, step - 1))} disabled={step === 0}>{t("previous_btn")}</Button>
               {step < 3
-                ? <Button onClick={() => setStep(step + 1)} className="bg-[#EA580C]">{t("next_btn")}</Button>
-                : <Button onClick={() => { toast.success(t("trip_configured")); router.push("/auth?tab=signup"); }} className="bg-[#EA580C]">{t("confirm_btn")}</Button>
+                ? <Button onClick={() => setStep(step + 1)} className="bg-brand">{t("next_btn")}</Button>
+                : <Button onClick={() => { toast.success(t("trip_configured")); router.push("/auth?tab=signup"); }} className="bg-brand">{t("confirm_btn")}</Button>
               }
             </div>
           </Card>
@@ -486,14 +388,17 @@ export default function HomePage() {
       {/* ── CARTE INTERACTIVE ── */}
       <section className="max-w-7xl mx-auto px-5 py-16">
         <h2 className="text-3xl md:text-4xl font-bold mb-2" style={{ fontFamily: "'Playfair Display', serif" }}>
-          {t("map_title")} <span className="text-[#F97316]">{t("map_highlight")}</span>
+          {t("map_title")} <span className="text-brand-light">{t("map_highlight")}</span>
         </h2>
         <p className="text-muted-foreground mb-6">{t("map_desc")}</p>
-        <div className="relative aspect-[16/8] rounded-2xl border-2 border-[#F97316]/30 overflow-hidden shadow-xl">
+        <div className="relative aspect-[16/8] rounded-2xl border-2 border-brand-light/30 overflow-hidden shadow-xl">
           <iframe
             title="Carte Cameroun"
             src="https://www.openstreetmap.org/export/embed.html?bbox=8.5%2C2.0%2C16.2%2C13.0&layer=mapnik"
             className="w-full h-full"
+            loading="lazy"
+            sandbox="allow-scripts allow-same-origin allow-popups"
+            referrerPolicy="no-referrer-when-downgrade"
           />
           <div className="absolute top-3 left-3 bg-background/90 backdrop-blur rounded-lg px-3 py-2 text-xs font-semibold text-foreground shadow">
             📍 {t("map_geolocation")}
@@ -502,17 +407,17 @@ export default function HomePage() {
       </section>
 
       {/* ── AVIS CLIENTS ── */}
-      <section className="bg-[#9A3412] dark:bg-card text-white py-16 relative overflow-hidden">
-        <div className="absolute top-0 left-0 w-64 h-64 rounded-full bg-[#F97316]/15 blur-3xl" />
-        <div className="absolute bottom-0 right-0 w-64 h-64 rounded-full bg-[#EA580C]/15 blur-3xl" />
+      <section className="bg-brand-darker dark:bg-card text-white py-16 relative overflow-hidden">
+        <div className="absolute top-0 left-0 w-64 h-64 rounded-full bg-brand-light/15 blur-3xl" />
+        <div className="absolute bottom-0 right-0 w-64 h-64 rounded-full bg-brand/15 blur-3xl" />
         <div className="relative max-w-4xl mx-auto px-5 text-center">
           <h2 className="text-3xl md:text-4xl font-bold mb-8" style={{ fontFamily: "'Playfair Display', serif" }}>
-            {t("reviews_title")} <em className="text-[#FB923C]" style={{ fontStyle: "italic" }}>{t("reviews_highlight")}</em>
+            {t("reviews_title")} <em className="text-brand-lighter" style={{ fontStyle: "italic" }}>{t("reviews_highlight")}</em>
           </h2>
           <Card className="bg-white/10 border-white/20 text-white p-8 backdrop-blur">
             <CardContent className="p-0">
               <div className="flex items-center justify-center gap-3 mb-4">
-                <img src={REVIEWS[reviewIdx].avatar} className="w-14 h-14 rounded-full ring-2 ring-[#FB923C]" alt="" />
+                <DtImage src={REVIEWS[reviewIdx].avatar} className="w-14 h-14 rounded-full ring-2 ring-brand-lighter" alt="" />
                 <div className="text-left">
                   <div className="font-bold">{REVIEWS[reviewIdx].name}</div>
                   <div className="flex gap-0.5">
@@ -524,9 +429,9 @@ export default function HomePage() {
               </div>
               <p className="italic text-white/90 text-lg">&ldquo;{REVIEWS[reviewIdx].text}&rdquo;</p>
               <div className="flex justify-center gap-3 mt-6">
-                <Button size="icon" variant="outline" className="bg-transparent border-white/30 text-white hover:bg-white/10"
+                <Button size="icon" variant="outline" aria-label={t("previous_btn")} className="bg-transparent border-white/30 text-white hover:bg-white/10"
                   onClick={() => setReviewIdx((reviewIdx - 1 + REVIEWS.length) % REVIEWS.length)}><ChevronLeft /></Button>
-                <Button size="icon" variant="outline" className="bg-transparent border-white/30 text-white hover:bg-white/10"
+                <Button size="icon" variant="outline" aria-label={t("next_btn")} className="bg-transparent border-white/30 text-white hover:bg-white/10"
                   onClick={() => setReviewIdx((reviewIdx + 1) % REVIEWS.length)}><ChevronRight /></Button>
               </div>
             </CardContent>

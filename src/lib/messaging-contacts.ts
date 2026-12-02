@@ -14,6 +14,7 @@ import {
   type MessageData,
   type PartnerData,
 } from "@/src/lib/njangui-data";
+import { STORAGE_KEYS } from "@/src/lib/storage-keys";
 
 export type ContactCategory = "admin" | "agency" | "partner" | "guide" | "tourist" | "hotel" | "travel_agency";
 
@@ -38,7 +39,7 @@ export function listUsers(options?: { includeInactive?: boolean }): DtUser[] {
   let stored: DtUser[] = [];
   if (typeof window !== "undefined") {
     try {
-      stored = JSON.parse(window.localStorage.getItem("dt_users_db") ?? "[]") as DtUser[];
+      stored = JSON.parse(window.localStorage.getItem(STORAGE_KEYS.users) ?? "[]") as DtUser[];
       if (!Array.isArray(stored)) stored = [];
     } catch {
       stored = [];
@@ -221,6 +222,43 @@ export function getTouristContactId(userId: string): string {
   return userId;
 }
 
+/**
+ * Comptes `agency` inscrits qui ne correspondent à aucune fiche `AGENCIES`
+ * figée dans le bundle : sans cela, une nouvelle agence n'apparaîtrait jamais
+ * dans les contacts des autres acteurs.
+ */
+function registeredAgencies(): MessageContact[] {
+  const knownIds = new Set(AGENCIES.map((a) => a.userId).filter((id): id is string => !!id));
+  const knownNames = new Set(AGENCIES.map((a) => normalize(a.name)));
+  return listUsers()
+    .filter((u) => u.role === "agency" && !knownIds.has(u.id))
+    .filter((u) => !knownNames.has(normalize(u.companyName || `${u.firstName} ${u.lastName}`)))
+    .map((u) => ({
+      id: u.id,
+      name: u.companyName || `${u.firstName} ${u.lastName}`.trim() || u.id,
+      category: "agency" as const,
+      subtitle: u.city,
+      avatar: u.avatar,
+    }));
+}
+
+/** Comptes `guide` inscrits absents du fichier `data/guides.json`. */
+function registeredGuides(): MessageContact[] {
+  const guides = getAllGuides();
+  const knownIds = new Set(guides.map((g) => g.userId).filter((id): id is string => !!id));
+  const knownNames = new Set(guides.map((g) => normalize(g.name)));
+  return listUsers()
+    .filter((u) => u.role === "guide" && !knownIds.has(u.id))
+    .filter((u) => !knownNames.has(normalize(`${u.firstName} ${u.lastName}`)))
+    .map((u) => ({
+      id: u.id,
+      name: `${u.firstName} ${u.lastName}`.trim() || u.id,
+      category: "guide" as const,
+      subtitle: [u.specialty, u.city].filter(Boolean).join(" · ") || undefined,
+      avatar: u.avatar,
+    }));
+}
+
 /** Annuaire complet pour les touristes : agences touristiques, agences de voyages, hôteliers, guides. */
 export function getTouristDirectoryContacts(): MessageContact[] {
   const contacts: MessageContact[] = [];
@@ -266,6 +304,8 @@ export function getTouristDirectoryContacts(): MessageContact[] {
     });
   });
 
+  registeredAgencies().forEach(push);
+  registeredGuides().forEach(push);
   return contacts;
 }
 
@@ -327,6 +367,8 @@ export function getGuideDirectoryContacts(): MessageContact[] {
       });
     });
 
+  registeredAgencies().forEach(push);
+  registeredGuides().forEach(push);
   return contacts;
 }
 
@@ -401,6 +443,8 @@ export function getHotelDirectoryContacts(): MessageContact[] {
       });
     });
 
+  registeredAgencies().forEach(push);
+  registeredGuides().forEach(push);
   return contacts;
 }
 
@@ -475,6 +519,8 @@ export function getTravelAgencyDirectoryContacts(): MessageContact[] {
       });
     });
 
+  registeredAgencies().forEach(push);
+  registeredGuides().forEach(push);
   return contacts;
 }
 
@@ -536,6 +582,8 @@ export function getAdminDirectoryContacts(): MessageContact[] {
       });
     });
 
+  registeredAgencies().forEach(push);
+  registeredGuides().forEach(push);
   return contacts;
 }
 
@@ -598,6 +646,8 @@ export function getTouristAgencyDirectoryContacts(): MessageContact[] {
       });
     });
 
+  registeredAgencies().forEach(push);
+  registeredGuides().forEach(push);
   return contacts;
 }
 

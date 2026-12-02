@@ -1,41 +1,78 @@
 // ============================================================
-// Njangui — Système d'authentification (localStorage)
+// Njangui — Session & annuaire utilisateurs (côté client)
+// ------------------------------------------------------------
+// Sécurité : AUCUN identifiant (mot de passe / hash) n'est
+// stocké ni exposé dans ce module. L'authentification est
+// validée côté serveur via /api/auth/* (cookie httpOnly).
+// Ce module ne conserve que le profil public et l'annuaire.
 // ============================================================
 
+import { STORAGE_KEYS } from "./storage-keys";
+
 export type UserRole = "tourist" | "agency" | "hotel" | "agence-voyages" | "guide" | "admin";
+
+/** Rôles qu'un visiteur peut choisir à l'inscription. `admin` est volontairement absent. */
+export const REGISTERABLE_ROLES: readonly UserRole[] = [
+  "tourist",
+  "agency",
+  "hotel",
+  "agence-voyages",
+  "guide",
+];
 
 export interface DtUser {
   id: string;
   email: string;
-  password: string; // En prod: hashé. Ici démo seulement.
   role: UserRole;
   firstName: string;
   lastName: string;
   phone: string;
   avatar?: string;
   // Champs spécifiques selon le rôle
-  companyName?: string;   // agence, hôtel, transport
+  companyName?: string; // agence, hôtel, transport
   city?: string;
-  specialty?: string;     // guide
-  languages?: string[];   // guide
-  guideId?: string;       // guide touristique
-  plan?: string;          // agence
+  specialty?: string; // guide
+  languages?: string[]; // guide
+  guideId?: string; // guide touristique
+  plan?: string; // agence
   verified?: boolean;
   accountStatus?: "active" | "suspended";
   createdAt: string;
+}
+
+export type AuthErrorCode =
+  | "invalid_credentials"
+  | "account_suspended"
+  | "email_taken"
+  | "invalid_role"
+  | "invalid_payload"
+  | "network_error";
+
+export interface AuthResult {
+  user: DtUser | null;
+  error: AuthErrorCode | null;
+}
+
+export interface RegisterData {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  password: string;
+  role: UserRole;
+  companyName?: string;
 }
 
 export function isAccountActive(user?: Pick<DtUser, "accountStatus"> | null): boolean {
   return !!user && user.accountStatus !== "suspended";
 }
 
-// ─── Comptes de démonstration pré-créés ────────────────────────────────────
+// ─── Comptes de démonstration (données PUBLICS, sans mot de passe) ──────────
 export const DEMO_ACCOUNTS: DtUser[] = [
   // ── TOURISTES ────────────────────────────────────────────────
   {
     id: "usr_001",
     email: "aicha@njangui.cm",
-    password: "password123",
     role: "tourist",
     firstName: "Aïcha",
     lastName: "Nkomo",
@@ -48,7 +85,6 @@ export const DEMO_ACCOUNTS: DtUser[] = [
   {
     id: "usr_002",
     email: "jean@njangui.cm",
-    password: "password123",
     role: "tourist",
     firstName: "Jean-Marc",
     lastName: "Beti",
@@ -61,7 +97,6 @@ export const DEMO_ACCOUNTS: DtUser[] = [
   {
     id: "usr_003",
     email: "sandrine@njangui.cm",
-    password: "password123",
     role: "tourist",
     firstName: "Sandrine",
     lastName: "Kameni",
@@ -76,7 +111,6 @@ export const DEMO_ACCOUNTS: DtUser[] = [
   {
     id: "usr_010",
     email: "guide.mboma@njangui.cm",
-    password: "password123",
     role: "guide",
     firstName: "Paul",
     lastName: "Mboma",
@@ -92,7 +126,6 @@ export const DEMO_ACCOUNTS: DtUser[] = [
   {
     id: "usr_011",
     email: "guide.fouda@njangui.cm",
-    password: "password123",
     role: "guide",
     firstName: "Marie",
     lastName: "Fouda",
@@ -110,7 +143,6 @@ export const DEMO_ACCOUNTS: DtUser[] = [
   {
     id: "usr_020",
     email: "evasion@njangui.cm",
-    password: "password123",
     role: "agency",
     firstName: "Directeur",
     lastName: "Évasion Cameroun",
@@ -125,7 +157,6 @@ export const DEMO_ACCOUNTS: DtUser[] = [
   {
     id: "usr_021",
     email: "montaventure@njangui.cm",
-    password: "password123",
     role: "agency",
     firstName: "Gérant",
     lastName: "Mont Aventure",
@@ -140,7 +171,6 @@ export const DEMO_ACCOUNTS: DtUser[] = [
   {
     id: "usr_022",
     email: "afriquesauvage@njangui.cm",
-    password: "password123",
     role: "agency",
     firstName: "Responsable",
     lastName: "Afrique Sauvage",
@@ -157,7 +187,6 @@ export const DEMO_ACCOUNTS: DtUser[] = [
   {
     id: "usr_030",
     email: "lafalaise@njangui.cm",
-    password: "password123",
     role: "hotel",
     firstName: "Manager",
     lastName: "La Falaise",
@@ -171,7 +200,6 @@ export const DEMO_ACCOUNTS: DtUser[] = [
   {
     id: "usr_031",
     email: "kribibeach@njangui.cm",
-    password: "password123",
     role: "hotel",
     firstName: "Directrice",
     lastName: "Kribi Beach",
@@ -187,7 +215,6 @@ export const DEMO_ACCOUNTS: DtUser[] = [
   {
     id: "usr_040",
     email: "transcam@njangui.cm",
-    password: "password123",
     role: "agence-voyages",
     firstName: "Directeur",
     lastName: "Trans-Cameroun",
@@ -201,7 +228,6 @@ export const DEMO_ACCOUNTS: DtUser[] = [
   {
     id: "usr_041",
     email: "starvoyages@njangui.cm",
-    password: "password123",
     role: "agence-voyages",
     firstName: "Manager",
     lastName: "Star Voyages",
@@ -217,7 +243,6 @@ export const DEMO_ACCOUNTS: DtUser[] = [
   {
     id: "usr_099",
     email: "admin@njangui.cm",
-    password: "admin123",
     role: "admin",
     firstName: "Super",
     lastName: "Admin",
@@ -228,199 +253,313 @@ export const DEMO_ACCOUNTS: DtUser[] = [
   },
 ];
 
-const STORAGE_KEY = "dt_current_user";
-const USERS_KEY = "dt_users_db";
+const STORAGE_KEY = STORAGE_KEYS.currentUser;
+const USERS_KEY = STORAGE_KEYS.users;
 
 const AUTH_EVENT = "dt-auth-change";
+/** Émis uniquement quand l'annuaire serveur change (évite les boucles avec `dt-auth-change`). */
+export const USERS_CHANGE_EVENT = "njangui:users-change";
+
+/**
+ * Snapshot stable pour `useSyncExternalStore` : `getCurrentUser()` reconstruit un
+ * nouvel objet à chaque appel, ce qui provoquerait une boucle de rendu. On ne
+ * recalcule donc que lorsque la chaîne brute du localStorage change.
+ */
+let authSnapshotCache: { raw: string | null; user: DtUser | null } | null = null;
+
+export function invalidateAuthSnapshot() {
+  authSnapshotCache = null;
+}
 
 function notifyAuthChange() {
+  invalidateAuthSnapshot();
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent(AUTH_EVENT));
   }
 }
 
-// ─── Initialise la base de données utilisateurs si vide ───────────────────
-function initUsersDb() {
-  if (typeof window === "undefined") return;
-  const demoById = new Map(DEMO_ACCOUNTS.map((u) => [u.id, u]));
-  const existing = localStorage.getItem(USERS_KEY);
-  if (!existing) {
-    localStorage.setItem(
-      USERS_KEY,
-      JSON.stringify(DEMO_ACCOUNTS.map((u) => ({ ...u, accountStatus: u.accountStatus ?? "active" })))
-    );
-  } else {
-    let users: DtUser[] = JSON.parse(existing);
-    if (!Array.isArray(users)) users = [];
-    // Migration: remplacer les anciens emails @dreamtour.cm par @njangui.cm
-    let migrated = false;
-    users = users.map((u) => {
-      let next = u;
-      if (u.email.endsWith("@dreamtour.cm")) {
-        migrated = true;
-        next = { ...next, email: u.email.replace("@dreamtour.cm", "@njangui.cm") };
-      }
-      if (next.accountStatus !== "active" && next.accountStatus !== "suspended") {
-        migrated = true;
-        next = { ...next, accountStatus: "active" };
-      }
-      // Synchroniser les comptes de démonstration (rôles/identités canoniques)
-      const demo = demoById.get(next.id);
-      if (demo) {
-        const synced = {
-          ...demo,
-          accountStatus:
-            next.accountStatus === "active" || next.accountStatus === "suspended"
-              ? next.accountStatus
-              : (demo.accountStatus ?? "active"),
-        };
-        if (JSON.stringify(synced) !== JSON.stringify(next)) {
-          migrated = true;
-          next = synced;
-        }
-      }
-      return next;
-    });
-    // Merge: ajouter les comptes démo manquants sans écraser les inscriptions
-    const ids = new Set(users.map((u) => u.id));
-    const toAdd = DEMO_ACCOUNTS.filter((d) => !ids.has(d.id)).map((u) => ({
-      ...u,
-      accountStatus: u.accountStatus ?? "active",
-    }));
-    if (toAdd.length > 0 || migrated) {
-      localStorage.setItem(USERS_KEY, JSON.stringify([...users, ...toAdd]));
-    }
+/** Lecture du profil public pour le hook React (jamais de valeur côté serveur). */
+export function getAuthSnapshot(): DtUser | null {
+  if (typeof window === "undefined") return null;
+  const raw = localStorage.getItem(STORAGE_KEY);
+  if (authSnapshotCache && authSnapshotCache.raw === raw) {
+    return authSnapshotCache.user;
+  }
+  const user = getCurrentUser();
+  authSnapshotCache = { raw, user };
+  return user;
+}
+
+/** Champs que l'utilisateur peut modifier lui-même (élération de privilèges bloquée). */
+const PROFILE_FIELDS: readonly (keyof DtUser)[] = [
+  "firstName",
+  "lastName",
+  "phone",
+  "avatar",
+  "city",
+  "companyName",
+  "specialty",
+  "languages",
+  "plan",
+];
+
+/**
+ * Champs cosmétiques conservés depuis un ancien localStorage quand le serveur
+ * ne les connaît pas encore. `plan` est exclu : décision serveur uniquement.
+ */
+const LOCAL_FALLBACK_FIELDS: readonly (keyof DtUser)[] = PROFILE_FIELDS.filter(
+  (field) => field !== "plan"
+);
+
+/** Migration explicite des anciens rôles : valeur inconnue => tourist (jamais transporteur). */
+const LEGACY_ROLES: Record<string, UserRole> = {
+  touriste: "tourist",
+  tourist: "tourist",
+  visiteur: "tourist",
+  agence: "agency",
+  "agence-touristique": "agency",
+  agency: "agency",
+  hotelier: "hotel",
+  "hôtelier": "hotel",
+  hotel: "hotel",
+  "agence-voyages": "agence-voyages",
+  "agence de voyages": "agence-voyages",
+  "travel-agency": "agence-voyages",
+  transporteur: "agence-voyages",
+  guide: "guide",
+  "guide-touristique": "guide",
+  admin: "admin",
+  administrateur: "admin",
+};
+
+export function normalizeRole(value: unknown): UserRole {
+  return LEGACY_ROLES[String(value ?? "").toLowerCase().trim()] ?? "tourist";
+}
+
+function safeParse<T>(raw: string | null, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    const parsed = JSON.parse(raw) as T;
+    return parsed ?? fallback;
+  } catch {
+    return fallback;
   }
 }
 
-// ─── Récupère tous les utilisateurs ───────────────────────────────────────
+/** Supprime toute trace de credential, y compris dans un ancien localStorage contaminé. */
+function publicUser<T extends Record<string, unknown>>(value: T): DtUser {
+  const clean = { ...value } as Record<string, unknown>;
+  delete clean.password;
+  delete clean.passwordHash;
+  delete clean.salt;
+  return clean as unknown as DtUser;
+}
+
+function withDefaults(user: DtUser): DtUser {
+  const cleaned = publicUser(user as unknown as Record<string, unknown>);
+  return {
+    ...cleaned,
+    email: cleaned.email.endsWith("@dreamtour.cm")
+      ? cleaned.email.replace("@dreamtour.cm", "@njangui.cm")
+      : cleaned.email,
+    role: normalizeRole(cleaned.role),
+    accountStatus: cleaned.accountStatus === "suspended" ? "suspended" : "active",
+  };
+}
+
+// ─── Initialise l'annuaire public si vide ──────────────────────────────────
+function initUsersDb() {
+  if (typeof window === "undefined") return;
+  const existing = safeParse<DtUser[]>(localStorage.getItem(USERS_KEY), []);
+  let users = Array.isArray(existing) ? existing.map(withDefaults) : [];
+  const ids = new Set(users.map((u) => u.id));
+  const missing = DEMO_ACCOUNTS.filter((d) => !ids.has(d.id)).map((u) => withDefaults(u));
+  if (missing.length > 0 || users.length !== existing.length) {
+    users = [...users, ...missing];
+    localStorage.setItem(USERS_KEY, JSON.stringify(users));
+  }
+}
+
+// ─── Récupère tous les utilisateurs publics ────────────────────────────────
 function getUsers(): DtUser[] {
   if (typeof window === "undefined") return [];
   initUsersDb();
-  const users = JSON.parse(localStorage.getItem(USERS_KEY) ?? "[]") as DtUser[];
-  return users.map((u) => ({ ...u, accountStatus: u.accountStatus ?? "active" }));
+  const users = safeParse<DtUser[]>(localStorage.getItem(USERS_KEY), []);
+  return (Array.isArray(users) ? users : []).map(withDefaults);
 }
 
-// ─── Connexion ─────────────────────────────────────────────────────────────
-export function login(email: string, password: string): { user: DtUser | null; error: string | null } {
-  const users = getUsers();
-  const user = users.find(
-    (u) => u.email.toLowerCase() === email.toLowerCase() && u.password === password
-  );
-  if (!user) {
-    return { user: null, error: "Email ou mot de passe incorrect." };
-  }
-  // Migration des rôles obsolètes
-  if (!ROLE_REDIRECT[user.role as UserRole]) {
-    const idx = users.findIndex((u) => u.id === user.id);
-    if (idx !== -1) {
-      users[idx].role = "agence-voyages" as UserRole;
-      localStorage.setItem(USERS_KEY, JSON.stringify(users));
-    }
-    user.role = "agence-voyages" as UserRole;
-  }
-  // Migration email si nécessaire
-  if (user.email.endsWith("@dreamtour.cm")) {
-    user.email = user.email.replace("@dreamtour.cm", "@njangui.cm");
-    const idx = users.findIndex((u) => u.id === user.id);
-    if (idx !== -1) {
-      users[idx].email = user.email;
-      localStorage.setItem(USERS_KEY, JSON.stringify(users));
-    }
-  }
-  if (!isAccountActive(user)) {
-    return { user: null, error: "Votre compte a été désactivé. Contactez l'administrateur." };
-  }
-  // Stocker sans le mot de passe
-  const safeUser = { ...user };
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(safeUser));
+function persistSession(user: DtUser) {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(publicUser(user as unknown as Record<string, unknown>)));
   notifyAuthChange();
-  return { user: safeUser, error: null };
 }
 
-// ─── Inscription ───────────────────────────────────────────────────────────
-export function register(data: {
-  firstName: string;
-  lastName: string;
-  email: string;
-  phone: string;
-  password: string;
-  role: UserRole;
-  companyName?: string;
-}): { user: DtUser | null; error: string | null } {
-  const users = getUsers();
-  if (users.find((u) => u.email.toLowerCase() === data.email.toLowerCase())) {
-    return { user: null, error: "Cet email est déjà utilisé." };
-  }
-  const newUser: DtUser = {
-    id: `usr_${Date.now()}`,
-    email: data.email,
-    password: data.password,
-    role: data.role,
-    firstName: data.firstName,
-    lastName: data.lastName,
-    phone: data.phone,
-    companyName: data.companyName,
-    verified: false,
-    plan: data.role === "agency" ? undefined : undefined,
-    createdAt: new Date().toISOString().split("T")[0],
-  };
-  users.push(newUser);
-  localStorage.setItem(USERS_KEY, JSON.stringify(users));
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(newUser));
+function clearSession() {
+  if (typeof window === "undefined") return;
+  localStorage.removeItem(STORAGE_KEY);
   notifyAuthChange();
-  return { user: newUser, error: null };
 }
 
-// ─── Récupérer l'utilisateur courant ──────────────────────────────────────
+async function postAuth(path: string, body: unknown): Promise<AuthResult> {
+  try {
+    const response = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify(body),
+    });
+    const data = (await response.json().catch(() => ({}))) as {
+      user?: DtUser;
+      error?: AuthErrorCode;
+    };
+    if (!response.ok || !data.user) {
+      return { user: null, error: data.error ?? "network_error" };
+    }
+    return { user: withDefaults(data.user), error: null };
+  } catch {
+    return { user: null, error: "network_error" };
+  }
+}
+
+// ─── Connexion (validée serveur, cookie httpOnly) ──────────────────────────
+export async function login(email: string, password: string): Promise<AuthResult> {
+  const result = await postAuth("/api/auth/login", { email, password });
+  if (result.user) persistSession(result.user);
+  return result;
+}
+
+/** Connexion démo sans mot de passe côté client (comptes non-admin uniquement). */
+export async function loginDemo(userId: string): Promise<AuthResult> {
+  const result = await postAuth("/api/auth/demo-login", { userId });
+  if (result.user) persistSession(result.user);
+  return result;
+}
+
+// ─── Inscription (rôle validé côté client ET serveur) ──────────────────────
+export async function register(data: RegisterData): Promise<AuthResult> {
+  if (!REGISTERABLE_ROLES.includes(data.role)) {
+    return { user: null, error: "invalid_role" };
+  }
+  const result = await postAuth("/api/auth/register", data);
+  if (!result.user) return result;
+  const users = getUsers();
+  if (!users.some((u) => u.id === result.user?.id)) {
+    users.push(result.user);
+    localStorage.setItem(USERS_KEY, JSON.stringify(users));
+  }
+  persistSession(result.user);
+  return result;
+}
+
+// ─── Récupérer l'utilisateur courant (profil public uniquement) ────────────
 export function getCurrentUser(): DtUser | null {
   if (typeof window === "undefined") return null;
-  initUsersDb();
-  const raw = localStorage.getItem(STORAGE_KEY);
-  if (!raw) return null;
-  const user = JSON.parse(raw) as DtUser;
-  if (!ROLE_REDIRECT[user.role]) {
-    localStorage.removeItem(STORAGE_KEY);
+  const raw = safeParse<Record<string, unknown>>(localStorage.getItem(STORAGE_KEY), {} as Record<string, unknown>);
+  if (!raw || typeof raw.id !== "string") return null;
+  const session = withDefaults(publicUser(raw));
+  const fresh = getUserById(session.id);
+  if (!fresh || !isAccountActive(fresh)) {
+    clearSession();
     return null;
   }
-  // Migration email de session si nécessaire
-  if (user.email.endsWith("@dreamtour.cm")) {
-    user.email = user.email.replace("@dreamtour.cm", "@njangui.cm");
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
-  }
-  const fresh = getUserById(user.id);
-  if (fresh && !isAccountActive(fresh)) {
-    localStorage.removeItem(STORAGE_KEY);
-    notifyAuthChange();
+  return fresh;
+}
+
+/**
+ * Reconcile le profil local avec la session serveur : identité, rôle, statut,
+ * `verified` et `plan` font autorité côté serveur. Seuls les champs cosmétiques
+ * absents côté serveur sont repris du cache local (migration des anciens comptes).
+ */
+export function syncSessionWithServer(serverUser: DtUser): DtUser | null {
+  if (typeof window === "undefined") return null;
+  const server = withDefaults(publicUser(serverUser as unknown as Record<string, unknown>));
+  if (!isAccountActive(server)) {
+    clearSession();
     return null;
   }
-  return fresh ?? user;
-}
-
-// ─── Déconnexion ───────────────────────────────────────────────────────────
-export function logout() {
-  if (typeof window !== "undefined") {
-    localStorage.removeItem(STORAGE_KEY);
+  const local = getCurrentUser();
+  const merged: DtUser = { ...server };
+  if (local?.id === server.id) {
+    for (const field of LOCAL_FALLBACK_FIELDS) {
+      if (merged[field] === undefined && local[field] !== undefined) {
+        (merged as unknown as Record<string, unknown>)[field] = local[field];
+      }
+    }
   }
-  notifyAuthChange();
-}
-
-// ─── Mettre à jour son profil ─────────────────────────────────────────────
-export function updateProfile(updates: Partial<DtUser>): DtUser | null {
-  const current = getCurrentUser();
-  if (!current) return null;
-  const users = getUsers();
-  const idx = users.findIndex((u) => u.id === current.id);
-  if (idx === -1) return null;
-  const updated = { ...users[idx], ...updates };
-  users[idx] = updated;
-  localStorage.setItem(USERS_KEY, JSON.stringify(users));
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+  const updated = applyServerUser(merged);
+  // Le cookie serveur fait autorité : on persiste la session même si le cache
+  // local était vide (ex. localStorage vidé mais cookie encore valide).
+  persistSession(merged);
   notifyAuthChange();
   return updated;
 }
 
-// ─── Récupérer tous les utilisateurs ───────────────────────────────────────
+// ─── Déconnexion ───────────────────────────────────────────────────────────
+export function logout() {
+  clearSession();
+  if (typeof window !== "undefined") {
+    void fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => undefined);
+  }
+}
+
+// ─── Allowlists de mise à jour ────────────────────────────────────────────
+function pickAllowlisted(
+  source: Partial<DtUser>,
+  fields: readonly (keyof DtUser)[]
+): Partial<DtUser> {
+  const picked: Partial<DtUser> = {};
+  for (const field of fields) {
+    if (source[field] !== undefined) {
+      (picked as Record<string, unknown>)[field] = source[field];
+    }
+  }
+  return picked;
+}
+
+/**
+ * Mise à jour du profil via le serveur. Sa réponse est la seule source de vérité :
+ * en cas d'échec (réseau, champ interdit, plan invalide), rien n'est appliqué localement.
+ */
+export async function updateProfile(updates: Partial<DtUser>): Promise<DtUser | null> {
+  const current = getCurrentUser();
+  if (!current) return null;
+  const allowed = pickAllowlisted(updates, PROFILE_FIELDS);
+  if (Object.keys(allowed).length === 0) return current;
+  try {
+    const response = await fetch("/api/auth/profile", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify(allowed),
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as { user?: DtUser };
+    if (!data.user || data.user.id !== current.id) return null;
+    return applyServerUser(data.user);
+  } catch {
+    return null;
+  }
+}
+
+/** Applique un profil validé par le serveur au cache local (annuaire + session). */
+export function applyServerUser(serverUser: DtUser): DtUser {
+  const clean = withDefaults(publicUser(serverUser as unknown as Record<string, unknown>));
+  const users = getUsers();
+  const index = users.findIndex((candidate) => candidate.id === clean.id);
+  if (index === -1) users.push(clean);
+  else users[index] = { ...users[index], ...clean };
+  localStorage.setItem(USERS_KEY, JSON.stringify(users));
+
+  const current = getCurrentUser();
+  if (current?.id === clean.id) {
+    if (!isAccountActive(clean)) clearSession();
+    else persistSession(clean);
+  }
+  notifyAuthChange();
+  return clean;
+}
+
+// ─── Récupérer tous les utilisateurs publics ──────────────────────────────
 export function getAllUsers(): DtUser[] {
   return getUsers();
 }
@@ -429,28 +568,59 @@ export function getUserById(id: string): DtUser | undefined {
   return getUsers().find((u) => u.id === id);
 }
 
-export function updateUserById(id: string, updates: Partial<DtUser>): DtUser | null {
-  const users = getUsers();
-  const idx = users.findIndex((u) => u.id === id);
-  if (idx === -1) return null;
-  const updated = { ...users[idx], ...updates };
-  users[idx] = updated;
-  localStorage.setItem(USERS_KEY, JSON.stringify(users));
-  const current = getCurrentUser();
-  if (current?.id === id) {
-    if (!isAccountActive(updated)) {
-      localStorage.removeItem(STORAGE_KEY);
-    } else {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+/**
+ * Synchronise l'annuaire local avec la base serveur (`data/users.json`).
+ * Sans ce chargement, une inscription faite sur un autre navigateur resterait
+ * invisible dans la messagerie des autres acteurs : le répertoire local ne
+ * connaissait que les comptes de démonstration figés dans le bundle.
+ *
+ * - une seule requête en vol (appelée par l'AuthProvider ET par la messagerie) ;
+ * - écriture et événement uniquement si les données changent réellement, pour
+ *   éviter une boucle refresh → event → refresh ;
+ * - fusion avec le cache local afin de conserver les champs cosmétiques déjà
+ *   présents, tout en laissant le serveur faire autorité sur le profil public.
+ */
+let usersSyncInFlight: Promise<void> | null = null;
+
+export function loadUsersFromServer(): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  if (usersSyncInFlight) return usersSyncInFlight;
+
+  usersSyncInFlight = (async () => {
+    try {
+      const response = await fetch("/api/users", {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (!response.ok) return;
+      const data = (await response.json().catch(() => null)) as { users?: DtUser[] } | null;
+      if (!data || !Array.isArray(data.users)) return;
+
+      const byId = new Map<string, DtUser>();
+      for (const user of getUsers()) byId.set(user.id, user);
+      for (const raw of data.users) {
+        const user = withDefaults(publicUser(raw as unknown as Record<string, unknown>));
+        if (!user.id) continue;
+        const previous = byId.get(user.id);
+        byId.set(user.id, previous ? { ...previous, ...user } : user);
+      }
+
+      const merged = JSON.stringify([...byId.values()]);
+      if (localStorage.getItem(USERS_KEY) === merged) return;
+      localStorage.setItem(USERS_KEY, merged);
+      window.dispatchEvent(new Event(USERS_CHANGE_EVENT));
+    } catch {
+      // Serveur momentanément indisponible : on conserve l'annuaire en cache.
+    } finally {
+      usersSyncInFlight = null;
     }
-  }
-  notifyAuthChange();
-  return updated;
+  })();
+
+  return usersSyncInFlight;
 }
 
-export function setUserAccountStatus(id: string, status: "active" | "suspended"): DtUser | null {
-  return updateUserById(id, { accountStatus: status });
-}
+// Les modifications administratives (statut de compte) passent exclusivement
+// par PATCH /api/admin/users/[id]/status, puis par applyServerUser() côté client.
 
 // ─── Comptes enregistrés par rôle (hôteliers, agences de voyages, ...) ────
 export function getUsersByRoles(roles: UserRole[], options?: { includeInactive?: boolean }): DtUser[] {

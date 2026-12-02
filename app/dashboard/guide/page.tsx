@@ -1,15 +1,16 @@
 "use client";
+import { DtImage } from "@/src/components/ui/dt-image";
 
 import { useState, useEffect } from "react";
 import { DashboardShell } from "@/src/components/dt-sidebar";
-import { Map, CalendarCheck, Star, User, BarChart3, MessageSquare, Camera, Wallet, Download } from "lucide-react";
+import { CalendarCheck, Star, User, BarChart3, MessageSquare, Camera, Wallet, Download } from "lucide-react";
 import { Card, CardContent } from "@/src/components/ui/card";
 import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
 import { Label } from "@/src/components/ui/label";
-import { Textarea } from "@/src/components/ui/textarea";
 import { Badge } from "@/src/components/ui/badge";
 import { useAuth } from "@/src/lib/auth-context";
+import { type DtUser } from "@/src/lib/auth-store";
 import { toast } from "sonner";
 import { useLang } from "@/src/lib/lang";
 import { useRouter } from "next/navigation";
@@ -18,20 +19,91 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
 import { getAllReservations, getAllPacks, getAllGuides, loadSavedReservations, loadSavedReviews, getAllReviews, loadGuides, updateReservationStatus, type ReservationData, type ReviewData } from "@/src/lib/njangui-data";
 
-export default function GuideDashboard() {
-  const [active, setActive] = useState("overview");
-  const { user, updateProfile } = useAuth();
+/** Profil guide : état local initialisé depuis la session, remonté par `key`. */
+function GuideProfileCard({ user, t }: { user: DtUser | null; t: (key: string) => string }) {
+  const { updateProfile } = useAuth();
   const [firstName, setFirstName] = useState(user?.firstName ?? "");
   const [lastName, setLastName] = useState(user?.lastName ?? "");
   const [phone, setPhone] = useState(user?.phone ?? "");
   const [specialty, setSpecialty] = useState(user?.specialty ?? "");
   const [city, setCity] = useState(user?.city ?? "");
+  const [languagesText, setLanguagesText] = useState((user?.languages ?? []).join(", "));
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+
+  const handleSave = async () => {
+    const languages = languagesText.split(",").map(v => v.trim()).filter(Boolean);
+    const updated = await updateProfile({ firstName, lastName, phone, specialty, city, languages });
+    if (updated) { toast.success(t("profile_updated_guide")); }
+  };
+
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingAvatar(true);
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("agency", `${user?.firstName ?? "guide"}-${user?.lastName ?? ""}`);
+    try {
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      const data = await res.json();
+      if (data.url) {
+        await updateProfile({ avatar: data.url });
+        toast.success(t("profile_photo_updated"));
+      } else {
+        toast.error(t("error_occurred"));
+      }
+    } catch {
+      toast.error(t("error_occurred"));
+    }
+    setUploadingAvatar(false);
+    e.target.value = "";
+  };
+
+  return (
+    <Card>
+      <CardContent className="p-6 space-y-4 max-w-xl">
+        <div className="flex items-center gap-4 mb-2">
+          <label className="relative shrink-0 cursor-pointer" title={t("profile_photo_hint")}>
+            {user?.avatar ? (
+              <DtImage src={user.avatar} alt="" className="h-16 w-16 rounded-full object-cover border-2 border-brand/20" />
+            ) : (
+              <div className="h-16 w-16 rounded-full bg-brand/10 flex items-center justify-center text-brand text-xl font-bold">
+                {(user?.firstName[0] ?? "") + (user?.lastName[0] ?? "")}
+              </div>
+            )}
+            <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-brand text-white ring-2 ring-background">
+              <Camera size={13} />
+            </span>
+            <input type="file" accept="image/*" className="hidden" onChange={handleAvatarUpload} disabled={uploadingAvatar} />
+          </label>
+          <div>
+            <h3 className="font-bold text-brand-darker text-lg">{t("profile_guide_heading")}</h3>
+            <p className="text-xs text-muted-foreground">
+              {uploadingAvatar ? t("modal_offer_uploading") : t("profile_photo_hint")}
+            </p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div><Label htmlFor="dashboardguidepage-firstnamefield">{t("first_name_field")}</Label><Input id="dashboardguidepage-firstnamefield" value={firstName} onChange={(e) => setFirstName(e.target.value)} /></div>
+          <div><Label htmlFor="dashboardguidepage-lastnamefield">{t("last_name_field")}</Label><Input id="dashboardguidepage-lastnamefield" value={lastName} onChange={(e) => setLastName(e.target.value)} /></div>
+        </div>
+        <div><Label htmlFor="dashboardguidepage-emailfield">{t("email_field")}</Label><Input id="dashboardguidepage-emailfield" defaultValue={user?.email} disabled className="opacity-60" /></div>
+        <div><Label htmlFor="dashboardguidepage-phonefield">{t("phone_field")}</Label><Input id="dashboardguidepage-phonefield" value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
+        <div><Label htmlFor="dashboardguidepage-cityzonelabel">{t("city_zone_label")}</Label><Input id="dashboardguidepage-cityzonelabel" value={city} onChange={(e) => setCity(e.target.value)} placeholder={t("city_zone_placeholder")} /></div>
+        <div><Label htmlFor="dashboardguidepage-specialtylabel">{t("specialty_label")}</Label><Input id="dashboardguidepage-specialtylabel" value={specialty} onChange={(e) => setSpecialty(e.target.value)} placeholder={t("specialty_placeholder")} /></div>
+        <div><Label htmlFor="dashboardguidepage-langues-parl-es-s-par-es-par-des-virgules">Langues parlées (séparées par des virgules)</Label><Input id="dashboardguidepage-langues-parl-es-s-par-es-par-des-virgules" value={languagesText} onChange={(e) => setLanguagesText(e.target.value)} placeholder="Français, Anglais, Bassa" /></div>
+        <Button className="bg-brand hover:bg-brand-dark" onClick={handleSave}>{t("save_changes_btn")}</Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+export default function GuideDashboard() {
+  const [active, setActive] = useState("overview");
+  const { user, loading } = useAuth();
   const [guideReservations, setGuideReservations] = useState<ReservationData[]>([]);
   const [guideReviews, setGuideReviews] = useState<ReviewData[]>([]);
-  const [guideName, setGuideName] = useState("");
   const [revenueFilter, setRevenueFilter] = useState<"all" | "month" | "week">("all");
-  const [languagesText, setLanguagesText] = useState((user?.languages ?? []).join(", "));
   const [revenuePeriod, setRevenuePeriod] = useState<"all" | "month">("all");
   const router = useRouter();
   const { t } = useLang();
@@ -45,24 +117,16 @@ export default function GuideDashboard() {
   ];
 
   useEffect(() => {
+    if (loading) return;
     if (!user || user.role !== "guide") {
       router.replace("/auth");
       return;
     }
-    setFirstName(user.firstName);
-    setLastName(user.lastName);
-    setPhone(user.phone);
-    setSpecialty(user.specialty ?? "");
-    setCity(user.city ?? "");
-    setLanguagesText((user.languages ?? []).join(", "));
-
     const refreshGuideData = () => {
       Promise.all([loadSavedReservations(true), loadSavedReviews(true), loadGuides()]).then(() => {
         const guideId = user.guideId ?? (user.email.includes("mboma") ? "g11" : user.email.includes("fouda") ? "g4" : "");
         const guide = getAllGuides().find(g => g.id === guideId);
         const resolvedName = guide?.name ?? `${user.firstName} ${user.lastName}`;
-        setGuideName(resolvedName);
-
         const reservations = getAllReservations().filter(r =>
           r.guideId === guideId || r.guideName?.toLowerCase() === resolvedName.toLowerCase()
         );
@@ -79,36 +143,9 @@ export default function GuideDashboard() {
     refreshGuideData();
     const interval = window.setInterval(refreshGuideData, 5000);
     return () => window.clearInterval(interval);
-  }, [user, router]);
+  }, [user, loading, router]);
 
-  const handleSave = () => {
-    const languages = languagesText.split(",").map(v => v.trim()).filter(Boolean);
-    const updated = updateProfile({ firstName, lastName, phone, specialty, city, languages });
-    if (updated) { toast.success(t("profile_updated_guide")); }
-  };
 
-  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploadingAvatar(true);
-    const fd = new FormData();
-    fd.append("file", file);
-    fd.append("agency", `${user?.firstName ?? "guide"}-${user?.lastName ?? ""}`);
-    try {
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const data = await res.json();
-      if (data.url) {
-        updateProfile({ avatar: data.url });
-        toast.success(t("profile_photo_updated"));
-      } else {
-        toast.error(t("error_occurred"));
-      }
-    } catch {
-      toast.error(t("error_occurred"));
-    }
-    setUploadingAvatar(false);
-    e.target.value = "";
-  };
 
   const averageRating = guideReviews.length
     ? guideReviews.reduce((sum, review) => sum + review.rating, 0) / guideReviews.length
@@ -116,18 +153,6 @@ export default function GuideDashboard() {
   const guideRevenue = guideReservations
     .filter(r => r.status !== "Annulée")
     .reduce((sum, r) => sum + Math.round(r.totalPrice * 0.15), 0);
-
-  const visits = [
-    { date: "10 juin 2026 — 09h", circuit: "Chutes de la Lobé", inscrits: 8, max: 12, status: "Confirmée" },
-    { date: "13 juin 2026 — 14h", circuit: "Marché de Kribi", inscrits: 5, max: 10, status: "Confirmée" },
-    { date: "20 juin 2026 — 10h", circuit: "Forêt sacrée de Grand Batanga", inscrits: 3, max: 8, status: "En attente" },
-  ];
-
-  const circuits = [
-    { name: "Découverte des chutes de la Lobé", duration: "4h", price: 15000, quota: 12, status: "Actif" },
-    { name: "Tour du marché et cuisine locale", duration: "3h", price: 10000, quota: 10, status: "Actif" },
-    { name: "Randonnée forêt tropicale", duration: "6h", price: 25000, quota: 8, status: "Brouillon" },
-  ];
 
   const filteredReservations = revenueFilter === "month"
     ? guideReservations.filter(r => r.createdAt.slice(0, 7) === new Date().toISOString().slice(0, 7))
@@ -143,9 +168,6 @@ export default function GuideDashboard() {
   const periodReservations = revenuePeriod === "month"
     ? guideReservations.filter(r => r.createdAt.slice(0, 7) === new Date().toISOString().slice(0, 7))
     : guideReservations;
-  const periodRevenue = periodReservations
-    .filter(r => r.status !== "Annulée")
-    .reduce((sum, r) => sum + Math.round(r.totalPrice * 0.15), 0);
   const revenueChartData = periodReservations.reduce<{ month: string; revenus: number }[]>((groups, r) => {
     const month = r.createdAt.slice(0, 7);
     const amount = r.status === "Annulée" ? 0 : Math.round(r.totalPrice * 0.15);
@@ -165,14 +187,14 @@ export default function GuideDashboard() {
       {/* ── OVERVIEW ── */}
       {active === "overview" && (
         <div className="space-y-5">
-          <div className="bg-gradient-to-br from-[#9A3412] to-[#EA580C] rounded-2xl p-6 text-white">
+          <div className="bg-gradient-to-br from-brand-darker to-brand rounded-2xl p-6 text-white">
             <p className="text-white/60 text-sm">{t("guide_badge")}</p>
             <h2 className="text-2xl font-bold mt-1">{user?.firstName} {user?.lastName}</h2>
             <p className="text-white/70 text-sm mt-1">{user?.specialty ?? t("specialty_unknown")} — {user?.city ?? "Cameroun"}</p>
           </div>
           <div className="grid md:grid-cols-3 gap-4">
             {[
-              { label: t("circuits_proposed"), val: String(new Set(guideReservations.map(r => r.packId)).size), color: "text-[#EA580C]" },
+              { label: t("circuits_proposed"), val: String(new Set(guideReservations.map(r => r.packId)).size), color: "text-brand" },
               { label: t("visits_this_month"), val: String(guideReservations.filter(r => r.status === "Confirmée" || r.status === "Terminée").length), color: "text-green-600" },
               { label: t("avg_rating"), val: `${averageRating ? averageRating.toFixed(1) : "—"} ⭐ (${guideReviews.length})`, color: "text-amber-600" },
             ].map((s) => (
@@ -186,10 +208,10 @@ export default function GuideDashboard() {
           </div>
           <Card>
             <CardContent className="p-5">
-              <h3 className="font-bold text-[#9A3412] mb-3">{t("spoken_languages")}</h3>
+              <h3 className="font-bold text-brand-darker mb-3">{t("spoken_languages")}</h3>
               <div className="flex flex-wrap gap-2">
                 {(user?.languages ?? ["Français", "Anglais"]).map((l) => (
-                  <Badge key={l} className="bg-[#EA580C]/10 text-[#EA580C]">{l}</Badge>
+                  <Badge key={l} className="bg-brand/10 text-brand">{l}</Badge>
                 ))}
               </div>
             </CardContent>
@@ -200,18 +222,18 @@ export default function GuideDashboard() {
       {/* ── VISITES ── */}
       {active === "visits" && (
         <div className="space-y-3">
-          <h3 className="font-bold text-[#9A3412] text-lg">{t("visits_heading")}</h3>
+          <h3 className="font-bold text-brand-darker text-lg">{t("visits_heading")}</h3>
           {guideReservations.length === 0 ? (
             <Card><CardContent className="p-5 text-sm text-muted-foreground">Aucune visite planifiée pour le moment.</CardContent></Card>
           ) : guideReservations.map((r) => (
             <Card key={r.ref}>
               <CardContent className="p-5 flex items-center justify-between flex-wrap gap-3">
                 <div>
-                  <div className="font-bold text-[#9A3412]">{r.packName}</div>
+                  <div className="font-bold text-brand-darker">{r.packName}</div>
                   <div className="text-sm text-muted-foreground mt-0.5">{r.dates} • {r.ref}</div>
                 </div>
                 <div className="flex items-center gap-3">
-                  <div className="text-sm font-semibold text-[#EA580C]">{r.participants} participants</div>
+                  <div className="text-sm font-semibold text-brand">{r.participants} participants</div>
                   <Badge className={r.status === "Confirmée" ? "bg-green-100 text-green-700" : r.status === "Annulée" ? "bg-red-100 text-red-700" : r.status === "Terminée" ? "bg-blue-100 text-blue-700" : "bg-yellow-100 text-yellow-700"}>{r.status}</Badge>
                   {r.status === "En attente" && (
                     <Button size="sm" className="bg-green-600 hover:bg-green-700" onClick={async () => { await updateReservationStatus(r.ref, "Confirmée"); setGuideReservations(prev => prev.map(v => v.ref === r.ref ? { ...v, status: "Confirmée" } : v)); toast.success("Visite confirmée"); }}>Confirmer</Button>
@@ -229,7 +251,7 @@ export default function GuideDashboard() {
       {/* ── ÉVALUATIONS ── */}
       {active === "reviews" && (
         <div className="space-y-4">
-          <h3 className="font-bold text-[#9A3412] text-lg">{t("reviews_received_heading")}</h3>
+          <h3 className="font-bold text-brand-darker text-lg">{t("reviews_received_heading")}</h3>
           {guideReviews.length === 0 && (
             <div className="text-center text-muted-foreground py-4">
               {t("no_reviews_yet")}
@@ -242,7 +264,7 @@ export default function GuideDashboard() {
                 <CardContent className="p-5">
                   <div className="flex items-start justify-between">
                     <div>
-                      <div className="font-bold text-[#9A3412]">{r.name}</div>
+                      <div className="font-bold text-brand-darker">{r.name}</div>
                       <div className="text-xs text-muted-foreground">{pack?.name ?? r.packId}</div>
                     </div>
                     <div className="flex gap-0.5">
@@ -251,7 +273,7 @@ export default function GuideDashboard() {
                       ))}
                     </div>
                   </div>
-                  <p className="text-sm text-muted-foreground mt-2 italic">"{r.text}"</p>
+                  <p className="text-sm text-muted-foreground mt-2 italic">&quot;{r.text}&quot;</p>
                   <p className="text-xs text-muted-foreground mt-2">Publié le {r.createdAt}</p>
                 </CardContent>
               </Card>
@@ -269,41 +291,11 @@ export default function GuideDashboard() {
 
       {/* ── PROFIL ── */}
       {active === "profile" && (
-        <Card>
-          <CardContent className="p-6 space-y-4 max-w-xl">
-            <div className="flex items-center gap-4 mb-2">
-              <label className="relative shrink-0 cursor-pointer" title={t("profile_photo_hint")}>
-                {user?.avatar ? (
-                  <img src={user.avatar} alt="" className="h-16 w-16 rounded-full object-cover border-2 border-[#EA580C]/20" />
-                ) : (
-                  <div className="h-16 w-16 rounded-full bg-[#EA580C]/10 flex items-center justify-center text-[#EA580C] text-xl font-bold">
-                    {(user?.firstName[0] ?? "") + (user?.lastName[0] ?? "")}
-                  </div>
-                )}
-                <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-[#EA580C] text-white ring-2 ring-background">
-                  <Camera size={13} />
-                </span>
-                <input type="file" accept="image/*" className="hidden" onChange={handleAvatarUpload} disabled={uploadingAvatar} />
-              </label>
-              <div>
-                <h3 className="font-bold text-[#9A3412] text-lg">{t("profile_guide_heading")}</h3>
-                <p className="text-xs text-muted-foreground">
-                  {uploadingAvatar ? t("modal_offer_uploading") : t("profile_photo_hint")}
-                </p>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div><Label>{t("first_name_field")}</Label><Input value={firstName} onChange={(e) => setFirstName(e.target.value)} /></div>
-              <div><Label>{t("last_name_field")}</Label><Input value={lastName} onChange={(e) => setLastName(e.target.value)} /></div>
-            </div>
-            <div><Label>{t("email_field")}</Label><Input defaultValue={user?.email} disabled className="opacity-60" /></div>
-            <div><Label>{t("phone_field")}</Label><Input value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
-            <div><Label>{t("city_zone_label")}</Label><Input value={city} onChange={(e) => setCity(e.target.value)} placeholder={t("city_zone_placeholder")} /></div>
-            <div><Label>{t("specialty_label")}</Label><Input value={specialty} onChange={(e) => setSpecialty(e.target.value)} placeholder={t("specialty_placeholder")} /></div>
-            <div><Label>Langues parlées (séparées par des virgules)</Label><Input value={languagesText} onChange={(e) => setLanguagesText(e.target.value)} placeholder="Français, Anglais, Bassa" /></div>
-            <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={handleSave}>{t("save_changes_btn")}</Button>
-          </CardContent>
-        </Card>
+        <GuideProfileCard
+          key={user ? `${user.id}:${user.firstName}:${user.lastName}:${user.phone}:${user.specialty}:${user.city}:${(user.languages ?? []).join(",")}:${user.avatar ?? ""}` : "guest"}
+          user={user}
+          t={t}
+        />
       )}
 
       {/* ── REVENUS ── */}
@@ -311,7 +303,7 @@ export default function GuideDashboard() {
         <div className="space-y-5">
           <div className="grid sm:grid-cols-3 gap-4">
             {[
-              { label: "Revenus estimés", value: `${guideRevenue.toLocaleString()} FCFA`, color: "text-[#EA580C]" },
+              { label: "Revenus estimés", value: `${guideRevenue.toLocaleString()} FCFA`, color: "text-brand" },
               { label: "Réservations prises en charge", value: String(guideReservations.length), color: "text-green-600" },
               { label: "Participants accompagnés", value: String(guideReservations.reduce((sum, r) => sum + r.participants, 0)), color: "text-blue-600" },
             ].map(k => (
@@ -323,7 +315,7 @@ export default function GuideDashboard() {
           </div>
           <Card><CardContent className="p-5 space-y-4">
             <div>
-              <h3 className="font-bold text-[#9A3412]">Détail des revenus</h3>
+              <h3 className="font-bold text-brand-darker">Détail des revenus</h3>
               <p className="text-sm text-muted-foreground mt-1">Estimation basée sur 15% du montant total de chaque réservation prise en charge.</p>
             </div>
             {guideReservations.length === 0 ? (
@@ -360,7 +352,7 @@ export default function GuideDashboard() {
           </CardContent></Card>
           <Card>
             <CardContent className="p-5">
-              <h3 className="font-bold text-[#9A3412] mb-4">Statistiques de revenus</h3>
+              <h3 className="font-bold text-brand-darker mb-4">Statistiques de revenus</h3>
               <div className="flex gap-2 mb-4">
                 <Button variant={revenueFilter === "all" ? "default" : "outline"} onClick={() => setRevenueFilter("all")}>Tous les temps</Button>
                 <Button variant={revenueFilter === "month" ? "default" : "outline"} onClick={() => setRevenueFilter("month")}>Ce mois-ci</Button>
@@ -373,7 +365,7 @@ export default function GuideDashboard() {
                     <XAxis dataKey="date" />
                     <YAxis />
                     <Tooltip formatter={(value) => [`${value} FCFA`, "Montant"]} />
-                    <Bar dataKey="montant" fill="#EA580C" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="montant" fill="hsl(var(--brand))" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -381,7 +373,7 @@ export default function GuideDashboard() {
           </Card>
           <Card>
             <CardContent className="p-5">
-              <h3 className="font-bold text-[#9A3412] mb-4">Statistiques des revenus par mois</h3>
+              <h3 className="font-bold text-brand-darker mb-4">Statistiques des revenus par mois</h3>
               <div className="flex gap-2 mb-4">
                 <Button variant={revenuePeriod === "all" ? "default" : "outline"} onClick={() => setRevenuePeriod("all")}>Tous les temps</Button>
                 <Button variant={revenuePeriod === "month" ? "default" : "outline"} onClick={() => setRevenuePeriod("month")}>Ce mois-ci</Button>
@@ -393,7 +385,7 @@ export default function GuideDashboard() {
                     <XAxis dataKey="month" />
                     <YAxis />
                     <Tooltip formatter={(value) => [`${value} FCFA`, "Revenus"]} />
-                    <Bar dataKey="revenus" fill="#9A3412" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="revenus" fill="hsl(var(--brand-dark))" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>

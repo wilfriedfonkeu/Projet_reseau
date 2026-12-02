@@ -22,6 +22,13 @@
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));
   --color-ring: hsl(var(--ring));
+  --color-brand: hsl(var(--brand));
+  --color-brand-dark: hsl(var(--brand-dark));
+  --color-brand-darker: hsl(var(--brand-darker));
+  --color-brand-light: hsl(var(--brand-light));
+  --color-brand-lighter: hsl(var(--brand-lighter));
+  --color-brand-soft: hsl(var(--brand-soft));
+  --color-info: hsl(var(--info));
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -49,6 +56,14 @@
     --border: 214.3 31.8% 91.4%;
     --input: 214.3 31.8% 91.4%;
     --ring: 21 90% 48%;
+    /* Palette de marque — remplace les anciens hex codés en dur. */
+    --brand: 21 90% 48%;
+    --brand-dark: 18 88% 40%;
+    --brand-darker: 16 79% 34%;
+    --brand-light: 25 95% 53%;
+    --brand-lighter: 28 96% 61%;
+    --brand-soft: 31 97% 72%;
+    --info: 225 71% 40%;
     --radius: 0.5rem;
   }
 

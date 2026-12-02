@@ -1,4 +1,5 @@
 "use client";
+import { DtImage } from "@/src/components/ui/dt-image";
 
 import { use, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
@@ -8,7 +9,7 @@ import { Card, CardContent } from "@/src/components/ui/card";
 import { Button } from "@/src/components/ui/button";
 import { Badge } from "@/src/components/ui/badge";
 import { Textarea } from "@/src/components/ui/textarea";
-import { getPublicPacks, AGENCIES, HOTELS_NEARBY, FLEET, getReviewsByPack, pushReview, loadSavedReviews, getReservationsByUser, loadGuides, getGuidesByIds, loadTrips, getAllTrips, loadPartners, getAllPartners, type GuideData, type PartnerData, type CircuitSite } from "@/src/lib/njangui-data";
+import { getPublicPacks, AGENCIES, HOTELS_NEARBY, FLEET, getReviewsByPack, pushReview, loadSavedReviews, loadSavedReservations, getReservationsByUser, loadGuides, getGuidesByIds, loadTrips, getAllTrips, loadPartners, getAllPartners, type GuideData, type PartnerData, type CircuitSite } from "@/src/lib/njangui-data";
 import { useOffersLoader } from "@/src/hooks/use-offers-loader";
 import { getCurrentUser } from "@/src/lib/auth-store";
 import { MapPin, Clock, CalendarDays, Star, Shield, ArrowRight, Bus, Hotel, CheckCircle2, ExternalLink, ChevronLeft, ChevronRight, Users } from "lucide-react";
@@ -38,7 +39,7 @@ function SiteImageCarousel({ items, previousLabel, nextLabel }: { items: Gallery
   return (
     <div className="rounded-2xl overflow-hidden border bg-card">
       <div className="relative aspect-[16/9] sm:aspect-[21/9]">
-        <img src={current.image} alt={current.label} className="w-full h-full object-cover" />
+        <DtImage src={current.image} alt={current.label} className="w-full h-full object-cover" />
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-4 py-5">
           <p className="font-bold text-white drop-shadow">{current.label}</p>
           <p className="text-sm text-white/80 flex items-center gap-1"><MapPin size={12} /> {current.city}</p>
@@ -96,25 +97,41 @@ export default function OfferDetailsPage({ params }: { params: Promise<{ id: str
   const [guides, setGuides] = useState<GuideData[]>([]);
   const [partners, setPartners] = useState<PartnerData[]>(getAllPartners());
 
+  // Clé stable pour éviter une dépendance de tableau (et un effet qui boucle).
+  const packGuideIdsKey = pack?.guideIds?.join(",") ?? "";
+
   useEffect(() => {
-    loadSavedReviews().then(() => {
+    let cancelled = false;
+    const guideIds = packGuideIdsKey ? packGuideIdsKey.split(",") : [];
+
+    void Promise.all([loadSavedReviews(), loadSavedReservations()]).then(() => {
+      if (cancelled) return;
       setReviews(getReviewsByPack(resolvedParams.id));
-    });
-    const u = getCurrentUser();
-    setUser(u);
-    if (u) {
-      const userReservations = getReservationsByUser(u.id);
-      const hasConfirmed = userReservations.some(r => r.packId === resolvedParams.id && (r.status === "Confirmée" || r.status === "Terminée"));
-      setCanReview(hasConfirmed);
-    }
-    loadTrips();
-    loadPartners().then(() => setPartners(getAllPartners()));
-    loadGuides().then(() => {
-      if ((pack as any)?.guideIds?.length) {
-        setGuides(getGuidesByIds((pack as any).guideIds));
+      const u = getCurrentUser();
+      setUser(u);
+      if (u) {
+        const userReservations = getReservationsByUser(u.id);
+        const hasConfirmed = userReservations.some(r => r.packId === resolvedParams.id && (r.status === "Confirmée" || r.status === "Terminée"));
+        setCanReview(hasConfirmed);
       }
     });
-  }, [resolvedParams.id]);
+    void loadTrips();
+    void loadPartners().then(() => {
+      if (!cancelled) setPartners(getAllPartners());
+    });
+    void loadGuides().then(() => {
+      if (!cancelled && guideIds.length) setGuides(getGuidesByIds(guideIds));
+    });
+
+    const syncUser = () => setUser(getCurrentUser());
+    window.addEventListener("dt-auth-change", syncUser);
+    window.addEventListener("storage", syncUser);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("dt-auth-change", syncUser);
+      window.removeEventListener("storage", syncUser);
+    };
+  }, [resolvedParams.id, packGuideIdsKey]);
   
   if (!pack) {
     return (
@@ -200,7 +217,7 @@ export default function OfferDetailsPage({ params }: { params: Promise<{ id: str
 
             <div>
               <div className="flex flex-wrap gap-2 mb-3">
-                <Badge className="bg-[#EA580C] text-white">{pack.category}</Badge>
+                <Badge className="bg-brand text-white">{pack.category}</Badge>
                 <Badge variant="outline" className="text-muted-foreground bg-card"><Clock size={12} className="mr-1"/> {pack.duration}</Badge>
               </div>
               <h1 className="text-3xl md:text-4xl font-bold mb-4 text-foreground" style={{ fontFamily: "'Playfair Display', serif" }}>
@@ -243,7 +260,7 @@ export default function OfferDetailsPage({ params }: { params: Promise<{ id: str
                     return (
                       <div key={city} className="rounded-2xl border bg-card p-5">
                         <div className="flex flex-wrap items-center gap-2 mb-4">
-                          <MapPin size={16} className="text-[#EA580C]" />
+                          <MapPin size={16} className="text-brand" />
                           <h4 className="font-bold text-foreground">{city}</h4>
                           <Badge variant="outline" className="text-xs">
                             {sites.length} {t("circuit_sites_count")}
@@ -254,7 +271,7 @@ export default function OfferDetailsPage({ params }: { params: Promise<{ id: str
                         </div>
                         <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3 mb-5">
                           <div className="rounded-xl border bg-muted/30 p-3">
-                            <div className="flex items-center gap-2 mb-2 text-xs font-bold uppercase tracking-wide text-[#EA580C]">
+                            <div className="flex items-center gap-2 mb-2 text-xs font-bold uppercase tracking-wide text-brand">
                               <Bus size={14} /> {t("circuit_transport_available")}
                             </div>
                             {cityTrips.length > 0 ? (
@@ -263,11 +280,11 @@ export default function OfferDetailsPage({ params }: { params: Promise<{ id: str
                                   <div key={`${trip.from}-${trip.to}-${trip.time}-${i}`} className="flex items-center justify-between gap-2 rounded-lg bg-card p-2">
                                     <div className="min-w-0">
                                       <p className="text-xs font-bold truncate">
-                                        {trip.from} <ArrowRight size={11} className="inline text-[#EA580C]" /> {trip.to}
+                                        {trip.from} <ArrowRight size={11} className="inline text-brand" /> {trip.to}
                                       </p>
                                       <p className="text-[11px] text-muted-foreground truncate">{trip.time} · {trip.company}</p>
                                     </div>
-                                    <span className="text-xs font-bold text-[#EA580C] whitespace-nowrap">
+                                    <span className="text-xs font-bold text-brand whitespace-nowrap">
                                       {trip.price.toLocaleString()} {t("fcfa")}
                                     </span>
                                   </div>
@@ -278,14 +295,14 @@ export default function OfferDetailsPage({ params }: { params: Promise<{ id: str
                             )}
                           </div>
                           <div className="rounded-xl border bg-muted/30 p-3">
-                            <div className="flex items-center gap-2 mb-2 text-xs font-bold uppercase tracking-wide text-[#EA580C]">
+                            <div className="flex items-center gap-2 mb-2 text-xs font-bold uppercase tracking-wide text-brand">
                               <Users size={14} /> {t("circuit_guides_available")}
                             </div>
                             {cityGuideList.length > 0 ? (
                               <div className="space-y-2">
                                 {cityGuideList.map((g) => (
                                   <div key={g.id} className="flex items-center gap-2 rounded-lg bg-card p-2">
-                                    <img src={g.image} alt={g.name} className="w-9 h-9 rounded-full object-cover shrink-0" />
+                                    <DtImage src={g.image} alt={g.name} className="w-9 h-9 rounded-full object-cover shrink-0" />
                                     <div className="min-w-0">
                                       <p className="text-xs font-bold truncate">{g.name}</p>
                                       <p className="text-[11px] text-muted-foreground truncate">{g.specialty}</p>
@@ -298,7 +315,7 @@ export default function OfferDetailsPage({ params }: { params: Promise<{ id: str
                             )}
                           </div>
                           <div className="rounded-xl border bg-muted/30 p-3">
-                            <div className="flex items-center gap-2 mb-2 text-xs font-bold uppercase tracking-wide text-[#EA580C]">
+                            <div className="flex items-center gap-2 mb-2 text-xs font-bold uppercase tracking-wide text-brand">
                               <Hotel size={14} /> {t("circuit_accommodation_available")}
                             </div>
                             {citySiteHotels.length > 0 || cityPartnerHotels.length > 0 || cityNearbyHotels.length > 0 ? (
@@ -358,9 +375,9 @@ export default function OfferDetailsPage({ params }: { params: Promise<{ id: str
             )}
 
             {/* Hôtel choisi et hébergements à proximité */}
-            {pack.type !== "circuit" && ((pack as any).location || (pack as any).hotelId) && (() => {
-              const chosenHotel = (pack as any).hotelId ? HOTELS_NEARBY.find(h => h.id === (pack as any).hotelId) : null;
-              const loc = (pack as any).location || chosenHotel?.city || "";
+            {pack.type !== "circuit" && (pack.location || pack.hotelId) && (() => {
+              const chosenHotel = pack.hotelId ? HOTELS_NEARBY.find(h => h.id === pack.hotelId) : null;
+              const loc = pack.location || chosenHotel?.city || "";
               const nearbyHotels = loc ? HOTELS_NEARBY.filter(h => h.city.toLowerCase() === loc.toLowerCase() && h.id !== chosenHotel?.id) : [];
               if (!chosenHotel && nearbyHotels.length === 0) return null;
               return (
@@ -368,14 +385,14 @@ export default function OfferDetailsPage({ params }: { params: Promise<{ id: str
                   <h3 className="text-xl font-bold mb-4 text-foreground">{t("accommodation_nearby")}</h3>
                   <div className="grid sm:grid-cols-2 gap-4">
                     {chosenHotel && (
-                      <Card className="bg-[#EA580C]/5 border-2 border-[#EA580C] shadow-md">
+                      <Card className="bg-brand/5 border-2 border-brand shadow-md">
                         <CardContent className="p-4 flex items-start gap-3">
-                          <img src={chosenHotel.image} alt={chosenHotel.name} className="w-20 h-20 rounded-lg object-cover shrink-0" />
+                          <DtImage src={chosenHotel.image} alt={chosenHotel.name} className="w-20 h-20 rounded-lg object-cover shrink-0" />
                           <div className="min-w-0">
-                            <div className="text-xs font-bold text-[#EA580C] uppercase tracking-wider mb-1">{t("accommodation_heading")}</div>
+                            <div className="text-xs font-bold text-brand uppercase tracking-wider mb-1">{t("accommodation_heading")}</div>
                             <div className="flex items-center gap-1">
                               <span className="font-bold text-sm text-foreground">{chosenHotel.name}</span>
-                              <Link href={`/hotel/${chosenHotel.id}`}><ExternalLink size={12} className="text-muted-foreground hover:text-[#EA580C]" /></Link>
+                              <Link href={`/hotel/${chosenHotel.id}`}><ExternalLink size={12} className="text-muted-foreground hover:text-brand" /></Link>
                             </div>
                             <div className="flex items-center gap-1 text-xs text-foreground mt-1">
                               <Star size={12} className="fill-amber-400 text-amber-400" /> {chosenHotel.rating}
@@ -388,14 +405,14 @@ export default function OfferDetailsPage({ params }: { params: Promise<{ id: str
                       </Card>
                     )}
                     {nearbyHotels.slice(0, 2).map(h => (
-                      <Card key={h.id} className="bg-card border-l-4 border-l-[#EA580C]">
+                      <Card key={h.id} className="bg-card border-l-4 border-l-brand">
                         <CardContent className="p-4 flex items-start gap-3">
-                          <img src={h.image} alt={h.name} className="w-16 h-16 rounded-lg object-cover shrink-0" />
+                          <DtImage src={h.image} alt={h.name} className="w-16 h-16 rounded-lg object-cover shrink-0" />
                           <div className="min-w-0">
                             <div className="text-xs text-muted-foreground mb-1">{t("accommodation_desc")}</div>
                             <div className="flex items-center gap-1 min-w-0">
                               <span className="font-bold text-sm text-foreground truncate">{h.name}</span>
-                              <Link href={`/hotel/${h.id}`} className="shrink-0"><ExternalLink size={12} className="text-muted-foreground hover:text-[#EA580C]" /></Link>
+                              <Link href={`/hotel/${h.id}`} className="shrink-0"><ExternalLink size={12} className="text-muted-foreground hover:text-brand" /></Link>
                             </div>
                             <div className="flex items-center gap-1 text-xs text-muted-foreground mt-1">
                               <Star size={12} className="fill-amber-400 text-amber-400" /> {h.rating}
@@ -413,8 +430,8 @@ export default function OfferDetailsPage({ params }: { params: Promise<{ id: str
             })()}
 
             {/* Transport disponible */}
-            {pack.type !== "circuit" && (pack as any).location && (() => {
-              const tripsHere = getAllTrips().filter(trip => trip.to.toLowerCase() === (pack as any).location.toLowerCase());
+            {pack.type !== "circuit" && pack.location && (() => {
+              const tripsHere = getAllTrips().filter(trip => trip.to.toLowerCase() === pack.location.toLowerCase());
               if (tripsHere.length === 0) return null;
               return (
                 <div>
@@ -423,19 +440,19 @@ export default function OfferDetailsPage({ params }: { params: Promise<{ id: str
                     {tripsHere.map((trip, i) => {
                       const veh = FLEET.find(f => f.id === trip.vehicle);
                       return (
-                        <Card key={i} className="bg-card border-l-4 border-l-[#EA580C]">
+                        <Card key={i} className="bg-card border-l-4 border-l-brand">
                           <CardContent className="p-4 flex items-center justify-between">
                             <div className="flex items-center gap-4">
                               <div className="w-10 h-10 rounded-full bg-orange-100 flex items-center justify-center shrink-0">
-                                <Bus size={18} className="text-[#EA580C]" />
+                                <Bus size={18} className="text-brand" />
                               </div>
                               <div>
-                                <div className="font-bold text-sm text-foreground">{trip.from} <ArrowRight size={14} className="inline text-[#EA580C]" /> {trip.to}</div>
+                                <div className="font-bold text-sm text-foreground">{trip.from} <ArrowRight size={14} className="inline text-brand" /> {trip.to}</div>
                                 <div className="text-xs text-muted-foreground">{t("departure")} {trip.time} · {veh?.type ?? trip.vehicle}</div>
                               </div>
                             </div>
                             <div className="text-right">
-                              <div className="font-bold text-[#EA580C] text-sm">{trip.price.toLocaleString()} {t("fcfa")}</div>
+                              <div className="font-bold text-brand text-sm">{trip.price.toLocaleString()} {t("fcfa")}</div>
                               <div className="text-xs text-muted-foreground">{t("per_person")}</div>
                             </div>
                           </CardContent>
@@ -453,10 +470,10 @@ export default function OfferDetailsPage({ params }: { params: Promise<{ id: str
                 <h3 className="text-xl font-bold mb-4 text-foreground">{t("your_guides")}</h3>
                 <div className="grid sm:grid-cols-2 gap-4">
                   {guides.map(g => (
-                    <Card key={g.id} className="bg-card border border-[#EA580C]/20">
+                    <Card key={g.id} className="bg-card border border-brand/20">
                       <CardContent className="p-4 flex items-start gap-4">
                         <div className="w-16 h-16 rounded-full overflow-hidden shrink-0 bg-orange-100">
-                          <img src={g.image} alt={g.name} className="w-full h-full object-cover" />
+                          <DtImage src={g.image} alt={g.name} className="w-full h-full object-cover" />
                         </div>
                         <div className="min-w-0">
                           <h4 className="font-bold text-foreground">{g.name}</h4>
@@ -493,7 +510,7 @@ export default function OfferDetailsPage({ params }: { params: Promise<{ id: str
                   reviews.map((r) => (
                     <div key={r.id} className="bg-card p-4 rounded-xl border">
                       <div className="flex items-center gap-3 mb-2">
-                        <img src={r.avatar ?? "https://i.pravatar.cc/56?img=0"} alt={r.name} className="w-10 h-10 rounded-full" />
+                        <DtImage src={r.avatar ?? "https://i.pravatar.cc/56?img=0"} alt={r.name} className="w-10 h-10 rounded-full" />
                         <div>
                           <div className="font-bold text-sm">{r.name}</div>
                           <div className="flex gap-0.5">
@@ -503,7 +520,7 @@ export default function OfferDetailsPage({ params }: { params: Promise<{ id: str
                           </div>
                         </div>
                       </div>
-                      <p className="text-sm text-muted-foreground italic">"{r.text}"</p>
+                      <p className="text-sm text-muted-foreground italic">&quot;{r.text}&quot;</p>
                     </div>
                   ))
                 )}
@@ -527,7 +544,7 @@ export default function OfferDetailsPage({ params }: { params: Promise<{ id: str
                   />
                   <Button
                     size="sm"
-                    className="bg-[#EA580C] hover:bg-[#C2410C]"
+                    className="bg-brand hover:bg-brand-dark"
                     disabled={submitting || !reviewText.trim()}
                     onClick={async () => {
                       if (!user) return;
@@ -561,26 +578,26 @@ export default function OfferDetailsPage({ params }: { params: Promise<{ id: str
           {/* Sidebar */}
           <div className="space-y-6 lg:self-start lg:sticky lg:top-24">
             {/* Booking Card */}
-            <Card className="border-t-4 border-[#EA580C] shadow-xl bg-card">
+            <Card className="border-t-4 border-brand shadow-xl bg-card">
               <CardContent className="p-6">
-                <div className="text-3xl font-bold text-[#EA580C] mb-1">
+                <div className="text-3xl font-bold text-brand mb-1">
                   {pack.price.toLocaleString()} {t("fcfa")}
                 </div>
                 <div className="text-sm text-muted-foreground mb-6">{t("per_person")} / {pack.duration}</div>
 
                 <div className="space-y-4 mb-6">
                   <div className="flex items-center gap-3 text-sm text-muted-foreground">
-                    <CalendarDays size={18} className="text-[#EA580C]" />
+                    <CalendarDays size={18} className="text-brand" />
                     <span>{t("flexible_dates")}</span>
                   </div>
                   <div className="flex items-center gap-3 text-sm text-muted-foreground">
-                    <Shield size={18} className="text-[#EA580C]" />
+                    <Shield size={18} className="text-brand" />
                     <span>{t("secure_payment")}</span>
                   </div>
                 </div>
 
                 <Button 
-                  className="w-full bg-[#EA580C] hover:bg-[#C2410C] py-6 text-lg font-bold"
+                  className="w-full bg-brand hover:bg-brand-dark py-6 text-lg font-bold"
                   onClick={() => router.push(`/reservation/${pack.id}`)}
                 >
                   {pack.type === "circuit" ? t("reserve_circuit") : t("reserve_pack")}
@@ -596,17 +613,17 @@ export default function OfferDetailsPage({ params }: { params: Promise<{ id: str
               <Card className="bg-card">
                 <CardContent className="p-5 text-center">
                   <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3">{t("proposed_by")}</div>
-                  <img src={(agency.userId === user?.id && user?.avatar) || agency.logo} alt={agency.name} className="w-16 h-16 mx-auto rounded-full object-cover ring-2 ring-border mb-3" />
+                  <DtImage src={(agency.userId === user?.id && user?.avatar) || agency.logo} alt={agency.name} className="w-16 h-16 mx-auto rounded-full object-cover ring-2 ring-border mb-3" />
                   <h4 className="font-bold text-lg text-foreground">{agency.name}</h4>
                   <div className="flex justify-center items-center gap-1 text-xs text-muted-foreground mb-2">
                     <MapPin size={12} /> {agency.city}
                   </div>
-                  <div className="flex justify-center items-center gap-1 text-sm font-semibold text-[#EA580C] mb-4">
-                    <Star size={14} className="fill-[#EA580C]" /> {agency.rating}
+                  <div className="flex justify-center items-center gap-1 text-sm font-semibold text-brand mb-4">
+                    <Star size={14} className="fill-brand" /> {agency.rating}
                   </div>
                   <Button variant="outline" className="w-full text-xs" onClick={() => {
                     if (!user) { toast.error(t("login_to_contact")); return; }
-                    const contactId = (agency as any).userId || agency.id;
+                    const contactId = (agency as { userId?: string }).userId ?? agency.id;
                     router.push(`/messages?contact=${contactId}&pack=${pack.id}`);
                   }}>{t("contact_agency")}</Button>
                 </CardContent>

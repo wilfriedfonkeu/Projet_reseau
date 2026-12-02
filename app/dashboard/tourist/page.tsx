@@ -1,19 +1,20 @@
 "use client";
+import { DtImage } from "@/src/components/ui/dt-image";
 
 import { useState, useEffect } from "react";
 import { DashboardShell } from "@/src/components/dt-sidebar";
 import { DtMap } from "@/src/components/dt-map";
 import { DtMessenger } from "@/src/components/dt-messenger";
-import { Home, Calendar, MessageSquare, User, Star, Download, Map as MapIcon, FileText, X, MapPin, Clock, CheckCircle2, Building2, Wallet, Coins, Gift, CreditCard, Smartphone, ExternalLink, Camera } from "lucide-react";
+import { Home, Calendar, MessageSquare, User, Star, Download, Map as MapIcon, FileText, X, MapPin, Clock, Building2, Wallet, Coins, Gift, CreditCard, Smartphone, ExternalLink, Camera } from "lucide-react";
 import { Card, CardContent } from "@/src/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/src/components/ui/table";
 import { Badge } from "@/src/components/ui/badge";
 import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
 import { Label } from "@/src/components/ui/label";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/src/components/ui/tabs";
-import { RESERVATIONS, HOTELS_NEARBY, getAllPacks, AGENCIES, getReservationsByUser, loadSavedReservations, getReviewsByUser, getReviewsByPack, pushReview, loadSavedReviews, getTouristPoints, getWalletBalance, addMoneyToWallet, getWalletHistory, type ReviewData, type ReservationData, type PointsEntry, type WalletTransaction } from "@/src/lib/njangui-data";
+import { HOTELS_NEARBY, getAllPacks, AGENCIES, getReservationsByUser, loadSavedReservations, getReviewsByUser, pushReview, loadSavedReviews, getTouristPoints, getWalletBalance, addMoneyToWallet, getWalletHistory, type ReviewData, type ReservationData, type PointsEntry, type WalletTransaction } from "@/src/lib/njangui-data";
 import { useAuth } from "@/src/lib/auth-context";
+import { type DtUser } from "@/src/lib/auth-store";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { useLang } from "@/src/lib/lang";
@@ -62,14 +63,86 @@ function stayPhaseColor(phase: StayPhase) {
   }[phase];
 }
 
-export default function TouristDashboard() {
-  const [active, setActive] = useState("home");
-  const { user, updateProfile } = useAuth();
+/** Profil touriste : état local initialisé depuis la session, remonté par `key`. */
+function TouristProfileCard({ user, t }: { user: DtUser | null; t: (key: string) => string }) {
+  const { updateProfile } = useAuth();
   const [firstName, setFirstName] = useState(user?.firstName ?? "");
   const [lastName, setLastName] = useState(user?.lastName ?? "");
   const [phone, setPhone] = useState(user?.phone ?? "");
   const [city, setCity] = useState(user?.city ?? "");
-  const [stars, setStars] = useState<Record<string, number>>({ Hôtel: 0, Transport: 0, Guide: 0 });
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+
+  const handleSaveProfile = async () => {
+    const updated = await updateProfile({ firstName, lastName, phone, city });
+    if (updated) {
+      toast.success(t("profile_updated"));
+    }
+  };
+
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingAvatar(true);
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("agency", user?.companyName || `${user?.firstName ?? "touriste"}-${user?.lastName ?? ""}`);
+    try {
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      const data = await res.json();
+      if (data.url) {
+        await updateProfile({ avatar: data.url });
+        toast.success(t("profile_photo_updated"));
+      } else {
+        toast.error(t("error_occurred"));
+      }
+    } catch {
+      toast.error(t("error_occurred"));
+    }
+    setUploadingAvatar(false);
+    e.target.value = "";
+  };
+
+  return (
+    <Card>
+      <CardContent className="p-6 space-y-4 max-w-xl">
+        <div className="flex items-center gap-4 mb-2">
+          <label className="relative shrink-0 cursor-pointer" title={t("profile_photo_hint")}>
+            {user?.avatar ? (
+              <DtImage src={user.avatar} alt="" className="h-16 w-16 rounded-full object-cover border-2 border-brand/20" />
+            ) : (
+              <div className="h-16 w-16 rounded-full bg-brand/10 flex items-center justify-center text-brand text-xl font-bold">
+                {(user?.firstName[0] ?? "") + (user?.lastName[0] ?? "")}
+              </div>
+            )}
+            <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-brand text-white ring-2 ring-background">
+              <Camera size={13} />
+            </span>
+            <input type="file" accept="image/*" className="hidden" onChange={handleAvatarUpload} disabled={uploadingAvatar} />
+          </label>
+          <div>
+            <div className="font-bold text-foreground text-lg">{user?.firstName} {user?.lastName}</div>
+            <div className="text-sm text-muted-foreground">{user?.email}</div>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {uploadingAvatar ? t("modal_offer_uploading") : t("profile_photo_hint")}
+            </p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div><Label htmlFor="dashboardtouristpa-firstnamefield">{t("first_name_field")}</Label><Input id="dashboardtouristpa-firstnamefield" value={firstName} onChange={(e) => setFirstName(e.target.value)} /></div>
+          <div><Label htmlFor="dashboardtouristpa-lastnamefield">{t("last_name_field")}</Label><Input id="dashboardtouristpa-lastnamefield" value={lastName} onChange={(e) => setLastName(e.target.value)} /></div>
+        </div>
+        <div><Label htmlFor="dashboardtouristpa-emailfield">{t("email_field")}</Label><Input id="dashboardtouristpa-emailfield" defaultValue={user?.email} disabled className="opacity-60" /></div>
+        <div><Label htmlFor="dashboardtouristpa-phonefield">{t("phone_field")}</Label><Input id="dashboardtouristpa-phonefield" value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
+        <div><Label htmlFor="dashboardtouristpa-cityfield">{t("city_field")}</Label><Input id="dashboardtouristpa-cityfield" value={city} onChange={(e) => setCity(e.target.value)} placeholder={t("city_placeholder")} /></div>
+        <Button className="bg-brand hover:bg-brand-dark" onClick={handleSaveProfile}>{t("save_changes_btn")}</Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+export default function TouristDashboard() {
+  const [active, setActive] = useState("home");
+  const { user, loading } = useAuth();
   const [detailReservation, setDetailReservation] = useState<ReservationData | null>(null);
   const [myReviews, setMyReviews] = useState<ReviewData[]>([]);
   const [myReservations, setMyReservations] = useState<ReservationData[]>([]);
@@ -80,7 +153,6 @@ export default function TouristDashboard() {
   const [showDepositModal, setShowDepositModal] = useState(false);
   const [depositAmount, setDepositAmount] = useState(5000);
   const [depositMethod, setDepositMethod] = useState<"carte_bancaire" | "orange_money" | "mobile_money">("orange_money");
-  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const router = useRouter();
   const { t, lang } = useLang();
   const items = itemDefs.map((d) => ({ ...d, label: t(d.labelKey) }));
@@ -90,7 +162,6 @@ export default function TouristDashboard() {
   const activeCount = activeReservations.length;
   const pastCount = pastReservations.length;
   const reviewCount = myReviews.length.toString();
-  const nextReservation = activeReservations[0] ?? null;
   const recentReservations = [...myReservations].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5);
   const packForReservation = (res: typeof myReservations[0]) => getAllPacks().find(p => p.id === res.packId);
 
@@ -113,55 +184,24 @@ export default function TouristDashboard() {
   };
 
   useEffect(() => {
+    if (loading) return;
     if (!user || user.role !== "tourist") {
       router.replace("/auth");
       return;
     }
-    setFirstName(user.firstName);
-    setLastName(user.lastName);
-    setPhone(user.phone);
-    setCity(user.city ?? "");
-    Promise.all([
+    void Promise.all([
       loadSavedReservations(),
       loadSavedReviews(),
     ]).then(() => {
       setMyReservations(getReservationsByUser(user.id));
       setMyReviews(getReviewsByUser(user.id));
       setPoints(getTouristPoints(user.id));
+      setWalletBalance(getWalletBalance(user.id));
+      setWalletHistory(getWalletHistory(user.id));
     });
-    setWalletBalance(getWalletBalance(user.id));
-    setWalletHistory(getWalletHistory(user.id));
-  }, [user, router]);
+  }, [user, loading, router]);
 
-  const handleSaveProfile = () => {
-    const updated = updateProfile({ firstName, lastName, phone, city });
-    if (updated) {
-      toast.success(t("profile_updated"));
-    }
-  };
 
-  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploadingAvatar(true);
-    const fd = new FormData();
-    fd.append("file", file);
-    fd.append("agency", user?.companyName || `${user?.firstName ?? "touriste"}-${user?.lastName ?? ""}`);
-    try {
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const data = await res.json();
-      if (data.url) {
-        updateProfile({ avatar: data.url });
-        toast.success(t("profile_photo_updated"));
-      } else {
-        toast.error(t("error_occurred"));
-      }
-    } catch {
-      toast.error(t("error_occurred"));
-    }
-    setUploadingAvatar(false);
-    e.target.value = "";
-  };
 
   return (
     <DashboardShell
@@ -173,14 +213,14 @@ export default function TouristDashboard() {
       {/* ── HOME ── */}
       {active === "home" && (
         <div className="space-y-6">
-          <div className="bg-gradient-to-br from-[#9A3412] to-[#EA580C] rounded-2xl p-6 text-white">
+          <div className="bg-gradient-to-br from-brand-darker to-brand rounded-2xl p-6 text-white">
             <p className="text-white/60 text-sm mb-1">{t("welcome_greeting")}</p>
             <h2 className="text-2xl font-bold">{user?.firstName} {user?.lastName}</h2>
             <p className="text-white/70 text-sm mt-1">{t("welcome_subtitle")}</p>
           </div>
           <div className="grid md:grid-cols-3 gap-4">
             {[
-              { label: t("active_reservations"), val: String(activeCount), color: "text-[#EA580C]" },
+              { label: t("active_reservations"), val: String(activeCount), color: "text-brand" },
               { label: t("completed_trips"), val: String(pastCount), color: "text-green-600" },
               { label: t("reviews_given"), val: reviewCount, color: "text-amber-600" },
             ].map((s) => (
@@ -201,17 +241,17 @@ export default function TouristDashboard() {
                     const rpack = packForReservation(r);
                     return (
                       <div key={r.ref} className="flex items-center gap-3 p-2 rounded-lg hover:bg-muted/50 cursor-pointer" onClick={() => setDetailReservation(r)}>
-                        <img src={rpack?.image ?? "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=80&q=80"} className="w-14 h-10 rounded-lg object-cover shrink-0" alt={r.packName} />
+                        <DtImage src={rpack?.image ?? "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=80&q=80"} className="w-14 h-10 rounded-lg object-cover shrink-0" alt={r.packName} />
                         <div className="flex-1 min-w-0">
                           <div className="font-semibold text-sm text-foreground truncate">{r.packName}</div>
                           <div className="text-xs text-muted-foreground">{r.dates}</div>
                           <div className="text-xs text-muted-foreground mt-0.5 truncate">
-                            {r.hotelName && <><span>{r.hotelName}</span>{(() => { const h = HOTELS_NEARBY.find(hx => r.hotelName && hx.name.toLowerCase() === r.hotelName.toLowerCase()); return h ? <Link href={`/hotel/${h.id}`} className="inline ml-0.5"><ExternalLink size={10} className="text-muted-foreground hover:text-[#EA580C]" /></Link> : null; })()}</>}
+                            {r.hotelName && <><span>{r.hotelName}</span>{(() => { const h = HOTELS_NEARBY.find(hx => r.hotelName && hx.name.toLowerCase() === r.hotelName.toLowerCase()); return h ? <Link href={`/hotel/${h.id}`} className="inline ml-0.5"><ExternalLink size={10} className="text-muted-foreground hover:text-brand" /></Link> : null; })()}</>}
                             {r.hotelName && (r.transportLabel || r.transportAgency) && <span> • </span>}
                             {r.transportAgency && <span>{r.transportAgency}</span>}
                             {!r.transportAgency && r.transportLabel && <span>{r.transportLabel}</span>}
                           </div>
-                          <div className="text-xs font-semibold text-[#EA580C]">{r.totalPrice.toLocaleString()} FCFA</div>
+                          <div className="text-xs font-semibold text-brand">{r.totalPrice.toLocaleString()} FCFA</div>
                         </div>
                         <Badge className={
                           r.status === "Confirmée" ? "bg-green-100 text-green-700" :
@@ -227,16 +267,16 @@ export default function TouristDashboard() {
             </Card>
           )}
           {/* ── UPGRADE TO AGENCY (HOME) ── */}
-          <Card className="border-dashed border-[#EA580C]/40">
+          <Card className="border-dashed border-brand/40">
             <CardContent className="p-5 flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <Building2 size={24} className="text-[#EA580C]" />
+                <Building2 size={24} className="text-brand" />
                 <div>
                   <h3 className="font-bold text-foreground">{t("upgrade_agency_title")}</h3>
                   <p className="text-sm text-muted-foreground">{t("upgrade_agency_desc")}</p>
                 </div>
               </div>
-              <Button className="bg-[#EA580C] hover:bg-[#C2410C] shrink-0" onClick={() => router.push("/auth?tab=signup&role=agency")}>
+              <Button className="bg-brand hover:bg-brand-dark shrink-0" onClick={() => router.push("/auth?tab=signup&role=agency")}>
                 {t("upgrade_agency_cta")}
               </Button>
             </CardContent>
@@ -273,7 +313,7 @@ export default function TouristDashboard() {
                         <TableCell className="font-semibold">
                           {r.packName}
                           <div className="text-xs text-muted-foreground font-normal mt-0.5">
-                            {r.hotelName && <><span>{r.hotelName}</span>{(() => { const h = HOTELS_NEARBY.find(hx => r.hotelName && hx.name.toLowerCase() === r.hotelName.toLowerCase()); return h ? <Link href={`/hotel/${h.id}`} className="inline ml-0.5"><ExternalLink size={10} className="text-muted-foreground hover:text-[#EA580C]" /></Link> : null; })()}</>}
+                            {r.hotelName && <><span>{r.hotelName}</span>{(() => { const h = HOTELS_NEARBY.find(hx => r.hotelName && hx.name.toLowerCase() === r.hotelName.toLowerCase()); return h ? <Link href={`/hotel/${h.id}`} className="inline ml-0.5"><ExternalLink size={10} className="text-muted-foreground hover:text-brand" /></Link> : null; })()}</>}
                             {r.hotelName && r.transportAgency && <span> • </span>}
                             {r.transportAgency && <span>{r.transportAgency}</span>}
                             {!r.transportAgency && r.transportLabel && <span>{r.transportLabel}</span>}
@@ -341,7 +381,7 @@ export default function TouristDashboard() {
                     <TableCell className="font-semibold">
                         {r.packName}
                         <div className="text-xs text-muted-foreground font-normal mt-0.5">
-                          {r.hotelName && <><span>{r.hotelName}</span>{(() => { const h = HOTELS_NEARBY.find(hx => r.hotelName && hx.name.toLowerCase() === r.hotelName.toLowerCase()); return h ? <Link href={`/hotel/${h.id}`} className="inline ml-0.5"><ExternalLink size={10} className="text-muted-foreground hover:text-[#EA580C]" /></Link> : null; })()}</>}
+                          {r.hotelName && <><span>{r.hotelName}</span>{(() => { const h = HOTELS_NEARBY.find(hx => r.hotelName && hx.name.toLowerCase() === r.hotelName.toLowerCase()); return h ? <Link href={`/hotel/${h.id}`} className="inline ml-0.5"><ExternalLink size={10} className="text-muted-foreground hover:text-brand" /></Link> : null; })()}</>}
                           {r.hotelName && (r.transportAgency || r.transportLabel) && <span> • </span>}
                           {r.transportAgency && <span>{r.transportAgency}</span>}
                           {!r.transportAgency && r.transportLabel && <span>{r.transportLabel}</span>}
@@ -371,17 +411,17 @@ export default function TouristDashboard() {
           <Card>
             <CardContent className="p-6">
               <div className="flex items-center gap-3 mb-4">
-                <Wallet className="text-[#EA580C]" size={24} />
+                <Wallet className="text-brand" size={24} />
                 <div>
                   <h3 className="font-bold text-foreground text-lg">{t("wallet_heading")}</h3>
                   <p className="text-sm text-muted-foreground">{t("wallet_desc")}</p>
                 </div>
               </div>
-              <div className="bg-gradient-to-br from-[#9A3412] to-[#EA580C] rounded-2xl p-6 text-white mb-4">
+              <div className="bg-gradient-to-br from-brand-darker to-brand rounded-2xl p-6 text-white mb-4">
                 <p className="text-white/60 text-sm mb-1">{t("wallet_balance_label")}</p>
                 <p className="text-4xl font-bold">{walletBalance.toLocaleString()} FCFA</p>
               </div>
-              <Button className="w-full bg-[#EA580C] hover:bg-[#C2410C]" onClick={() => setShowDepositModal(true)}>
+              <Button className="w-full bg-brand hover:bg-brand-dark" onClick={() => setShowDepositModal(true)}>
                 {t("wallet_add_money")}
               </Button>
             </CardContent>
@@ -437,15 +477,15 @@ export default function TouristDashboard() {
               <CardContent className="p-6 space-y-5">
                 <h3 className="font-bold text-foreground text-lg">{t("wallet_deposit_title")}</h3>
                 <div>
-                  <Label className="mb-1.5 block">{t("wallet_amount_label")}</Label>
+                  <Label className="mb-1.5 block" htmlFor="dashboardtouristpa-walletamountlabel">{t("wallet_amount_label")}</Label>
                   <div className="flex gap-2 flex-wrap mb-3">
                     {[5000, 10000, 25000, 50000, 100000].map(a => (
                       <button key={a} type="button" onClick={() => setDepositAmount(a)}
-                        className={`px-4 py-2 rounded-lg border text-sm font-semibold transition ${depositAmount === a ? "bg-[#EA580C] text-white border-[#EA580C]" : "bg-background text-foreground border-border hover:border-[#EA580C]"}`}
+                        className={`px-4 py-2 rounded-lg border text-sm font-semibold transition ${depositAmount === a ? "bg-brand text-white border-brand" : "bg-background text-foreground border-border hover:border-brand"}`}
                       >{a.toLocaleString()} FCFA</button>
                     ))}
                   </div>
-                  <Input type="number" value={depositAmount} onChange={e => setDepositAmount(Number(e.target.value))} min={500} className="w-full" />
+                  <Input id="dashboardtouristpa-walletamountlabel" type="number" value={depositAmount} onChange={e => setDepositAmount(Number(e.target.value))} min={500} className="w-full" />
                 </div>
                 <div>
                   <Label className="mb-1.5 block">{t("wallet_method_label")}</Label>
@@ -456,7 +496,7 @@ export default function TouristDashboard() {
                       { value: "mobile_money" as const, icon: Smartphone, label: t("wallet_method_momo"), color: "text-green-500" },
                     ]).map(m => (
                       <button key={m.value} type="button" onClick={() => setDepositMethod(m.value)}
-                        className={`w-full flex items-center gap-3 p-3 rounded-lg border transition ${depositMethod === m.value ? "border-[#EA580C] bg-[#EA580C]/5" : "border-border hover:border-[#EA580C]"}`}
+                        className={`w-full flex items-center gap-3 p-3 rounded-lg border transition ${depositMethod === m.value ? "border-brand bg-brand/5" : "border-border hover:border-brand"}`}
                       >
                         <m.icon size={20} className={m.color} />
                         <span className="font-semibold text-foreground">{m.label}</span>
@@ -466,7 +506,7 @@ export default function TouristDashboard() {
                 </div>
                 <div className="flex gap-3">
                   <Button variant="outline" className="flex-1" onClick={() => setShowDepositModal(false)}>{t("modal_cancel")}</Button>
-                  <Button className="flex-1 bg-[#EA580C] hover:bg-[#C2410C]" onClick={handleDeposit}>{t("wallet_confirm_deposit")}</Button>
+                  <Button className="flex-1 bg-brand hover:bg-brand-dark" onClick={handleDeposit}>{t("wallet_confirm_deposit")}</Button>
                 </div>
               </CardContent>
             </Card>
@@ -480,7 +520,7 @@ export default function TouristDashboard() {
           <Card>
             <CardContent className="p-6">
               <div className="flex items-center gap-3 mb-4">
-                <Gift className="text-[#EA580C]" size={24} />
+                <Gift className="text-brand" size={24} />
                 <div>
                   <h3 className="font-bold text-foreground text-lg">{t("points_heading")}</h3>
                   <p className="text-sm text-muted-foreground">{t("points_desc")}</p>
@@ -499,7 +539,7 @@ export default function TouristDashboard() {
                           <div className="text-xs text-muted-foreground">{t("points_per_agency")}</div>
                         </div>
                       </div>
-                      <div className="text-2xl font-bold text-[#EA580C]">{p.points}</div>
+                      <div className="text-2xl font-bold text-brand">{p.points}</div>
                     </div>
                   ))}
                 </div>
@@ -537,7 +577,7 @@ export default function TouristDashboard() {
                             ))}
                           </div>
                         </div>
-                        <p className="text-sm text-muted-foreground italic">"{r.text}"</p>
+                        <p className="text-sm text-muted-foreground italic">&quot;{r.text}&quot;</p>
                         <p className="text-xs text-muted-foreground mt-2">{t("published_on")} {r.createdAt}</p>
                       </div>
                     );
@@ -592,7 +632,7 @@ export default function TouristDashboard() {
                 <div className="flex gap-3">
                   <Button variant="outline" className="flex-1" onClick={() => setReviewForm(null)}>{t("modal_cancel")}</Button>
                   <Button
-                    className="flex-1 bg-[#EA580C] hover:bg-[#C2410C]"
+                    className="flex-1 bg-brand hover:bg-brand-dark"
                     disabled={!reviewForm.text.trim()}
                     onClick={async () => {
                       if (!user) return;
@@ -632,40 +672,11 @@ export default function TouristDashboard() {
 
       {/* ── PROFIL ── */}
       {active === "profile" && (
-        <Card>
-          <CardContent className="p-6 space-y-4 max-w-xl">
-            <div className="flex items-center gap-4 mb-2">
-              <label className="relative shrink-0 cursor-pointer" title={t("profile_photo_hint")}>
-                {user?.avatar ? (
-                  <img src={user.avatar} alt="" className="h-16 w-16 rounded-full object-cover border-2 border-[#EA580C]/20" />
-                ) : (
-                  <div className="h-16 w-16 rounded-full bg-[#EA580C]/10 flex items-center justify-center text-[#EA580C] text-xl font-bold">
-                    {(user?.firstName[0] ?? "") + (user?.lastName[0] ?? "")}
-                  </div>
-                )}
-                <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-[#EA580C] text-white ring-2 ring-background">
-                  <Camera size={13} />
-                </span>
-                <input type="file" accept="image/*" className="hidden" onChange={handleAvatarUpload} disabled={uploadingAvatar} />
-              </label>
-              <div>
-                <div className="font-bold text-foreground text-lg">{user?.firstName} {user?.lastName}</div>
-                <div className="text-sm text-muted-foreground">{user?.email}</div>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  {uploadingAvatar ? t("modal_offer_uploading") : t("profile_photo_hint")}
-                </p>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div><Label>{t("first_name_field")}</Label><Input value={firstName} onChange={(e) => setFirstName(e.target.value)} /></div>
-              <div><Label>{t("last_name_field")}</Label><Input value={lastName} onChange={(e) => setLastName(e.target.value)} /></div>
-            </div>
-            <div><Label>{t("email_field")}</Label><Input defaultValue={user?.email} disabled className="opacity-60" /></div>
-            <div><Label>{t("phone_field")}</Label><Input value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
-            <div><Label>{t("city_field")}</Label><Input value={city} onChange={(e) => setCity(e.target.value)} placeholder={t("city_placeholder")} /></div>
-            <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={handleSaveProfile}>{t("save_changes_btn")}</Button>
-          </CardContent>
-        </Card>
+        <TouristProfileCard
+          key={user ? `${user.id}:${user.firstName}:${user.lastName}:${user.phone}:${user.city}:${user.avatar ?? ""}` : "guest"}
+          user={user}
+          t={t}
+        />
       )}
 
       {/* ── DEVENIR AGENCE ── */}
@@ -673,13 +684,13 @@ export default function TouristDashboard() {
         <Card className="mt-4">
           <CardContent className="p-6 space-y-4 max-w-xl">
             <div className="flex items-center gap-3">
-              <Building2 size={24} className="text-[#EA580C]" />
+              <Building2 size={24} className="text-brand" />
               <div>
                 <h3 className="font-bold text-foreground text-lg">{t("upgrade_agency_title")}</h3>
                 <p className="text-sm text-muted-foreground">{t("upgrade_agency_desc")}</p>
               </div>
             </div>
-            <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={() => router.push("/auth?tab=signup&role=agency")}>
+            <Button className="bg-brand hover:bg-brand-dark" onClick={() => router.push("/auth?tab=signup&role=agency")}>
               {t("upgrade_agency_cta")}
             </Button>
           </CardContent>
@@ -695,7 +706,7 @@ export default function TouristDashboard() {
             <Card className="w-full max-w-2xl max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
               <CardContent className="p-0">
                 <div className="relative">
-                  <img src={pack?.image ?? "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=600&q=80"} alt={detailReservation.packName} className="w-full h-52 object-cover rounded-t-xl" />
+                  <DtImage src={pack?.image ?? "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=600&q=80"} alt={detailReservation.packName} className="w-full h-52 object-cover rounded-t-xl" />
                   <button onClick={() => setDetailReservation(null)} className="absolute top-3 right-3 p-1.5 rounded-full bg-black/40 text-white hover:bg-black/60"><X size={18} /></button>
                   <div className="absolute bottom-3 left-3">
                     <Badge className={statusColor(detailReservation.status)}>{detailReservation.status}</Badge>
@@ -708,18 +719,18 @@ export default function TouristDashboard() {
                     </div>
                     <h2 className="text-2xl font-bold text-foreground">{detailReservation.packName}</h2>
                     <div className="flex flex-wrap gap-2 mt-2">
-                      {pack && <Badge className="bg-[#EA580C] text-white">{pack.category}</Badge>}
+                      {pack && <Badge className="bg-brand text-white">{pack.category}</Badge>}
                       {pack && <Badge variant="outline"><Clock size={12} className="mr-1" />{pack.duration}</Badge>}
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-4">
                     <div className="flex items-center gap-2 text-sm">
-                      <Calendar size={16} className="text-[#EA580C]" />
+                      <Calendar size={16} className="text-brand" />
                       <span><span className="font-semibold">{t("modal_dates_label")}</span><br />{detailReservation.dates}</span>
                     </div>
                     {pack && (
                       <div className="flex items-center gap-2 text-sm">
-                        <MapPin size={16} className="text-[#EA580C]" />
+                        <MapPin size={16} className="text-brand" />
                         <span><span className="font-semibold">{t("modal_city_label")}</span><br />{agency?.city ?? t("modal_cameroun")}</span>
                       </div>
                     )}
@@ -730,11 +741,11 @@ export default function TouristDashboard() {
                   </div>
                   {pack && (
                     <div className="flex items-center gap-4 p-4 bg-muted rounded-lg">
-                      <div className="text-2xl font-bold text-[#EA580C]">{pack.price.toLocaleString()} FCFA</div>
+                      <div className="text-2xl font-bold text-brand">{pack.price.toLocaleString()} FCFA</div>
                       <div className="text-xs text-muted-foreground">{t("per_person")}</div>
                       {agency && (
                         <div className="ml-auto flex items-center gap-2 text-sm">
-                          <Building2 size={16} className="text-[#EA580C]" />
+                          <Building2 size={16} className="text-brand" />
                           <span>{agency.name}</span>
                         </div>
                       )}
@@ -749,10 +760,10 @@ export default function TouristDashboard() {
                               <div className="text-xs text-muted-foreground mb-1">{t("summary_hotel")}</div>
                               <div className="font-semibold text-foreground flex items-center gap-1">
                                 <span>{detailReservation.hotelName}</span>
-                                {(() => { const h = HOTELS_NEARBY.find(hx => detailReservation.hotelName && hx.name.toLowerCase() === detailReservation.hotelName.toLowerCase()); return h ? <Link href={`/hotel/${h.id}`}><ExternalLink size={12} className="text-muted-foreground hover:text-[#EA580C]" /></Link> : null; })()}
+                                {(() => { const h = HOTELS_NEARBY.find(hx => detailReservation.hotelName && hx.name.toLowerCase() === detailReservation.hotelName.toLowerCase()); return h ? <Link href={`/hotel/${h.id}`}><ExternalLink size={12} className="text-muted-foreground hover:text-brand" /></Link> : null; })()}
                               </div>
                               {detailReservation.hotelPrice && (
-                                <div className="text-sm text-[#EA580C] font-semibold">{detailReservation.hotelPrice.toLocaleString()} {t("fcfa")}</div>
+                                <div className="text-sm text-brand font-semibold">{detailReservation.hotelPrice.toLocaleString()} {t("fcfa")}</div>
                               )}
                             </div>
                           )}
@@ -764,14 +775,14 @@ export default function TouristDashboard() {
                               )}
                               <div className="text-sm text-muted-foreground">{detailReservation.transportLabel}</div>
                               {detailReservation.transportPrice && (
-                                <div className="text-sm text-[#EA580C] font-semibold">{detailReservation.transportPrice.toLocaleString()} {t("fcfa")}</div>
+                                <div className="text-sm text-brand font-semibold">{detailReservation.transportPrice.toLocaleString()} {t("fcfa")}</div>
                               )}
                             </div>
                           )}
                         </div>
-                        <div className="flex justify-between items-center p-3 bg-[#EA580C]/5 rounded-lg">
+                        <div className="flex justify-between items-center p-3 bg-brand/5 rounded-lg">
                           <span className="font-bold text-foreground">{t("total_label")}</span>
-                          <span className="font-bold text-lg text-[#EA580C]">{detailReservation.totalPrice.toLocaleString()} {t("fcfa")}</span>
+                          <span className="font-bold text-lg text-brand">{detailReservation.totalPrice.toLocaleString()} {t("fcfa")}</span>
                         </div>
                       </div>
                     )}

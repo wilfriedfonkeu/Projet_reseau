@@ -1,32 +1,33 @@
 import { NextResponse } from "next/server";
-import { promises as fs } from "fs";
-import path from "path";
+import { authorize } from "@/src/lib/server/auth";
+import { ownsReview } from "@/src/lib/server/scope";
+import { dataFile, readJson, updateJson } from "@/src/lib/server/store";
+import { parseJson, reviewSchema } from "@/src/lib/server/validation";
 
-const DATA_FILE = path.join(process.cwd(), "data", "reviews.json");
+const DATA_FILE = dataFile("reviews.json");
+type Review = Record<string, unknown> & { id?: string; userId?: string };
 
-async function readStore(): Promise<unknown[]> {
-  try {
-    const raw = await fs.readFile(DATA_FILE, "utf-8");
-    return JSON.parse(raw);
-  } catch {
-    return [];
-  }
-}
-
-async function writeStore(data: unknown[]) {
-  await fs.mkdir(path.dirname(DATA_FILE), { recursive: true });
-  await fs.writeFile(DATA_FILE, JSON.stringify(data, null, 2), "utf-8");
-}
-
+/** Les avis sont publics en lecture. */
 export async function GET() {
-  const store = await readStore();
-  return NextResponse.json(store);
+  return NextResponse.json(await readJson<Review[]>(DATA_FILE, []));
 }
 
 export async function POST(request: Request) {
-  const review = await request.json();
-  const store = await readStore();
-  store.unshift(review);
-  await writeStore(store);
-  return NextResponse.json({ success: true });
+  const { user, response } = await authorize(request);
+  if (response) return response;
+
+  const { data, response: invalid } = await parseJson(request, reviewSchema);
+  if (invalid) return invalid;
+  const review = data! as Review;
+  // On ne publie un avis que sous sa propre identité.
+  if (!ownsReview(user!, review)) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
+
+  const result = await updateJson<Review[]>(DATA_FILE, [], (store) => {
+    if (store.some((item) => item.id === review.id)) return null;
+    return [review, ...store];
+  });
+  if (!result) return NextResponse.json({ error: "Duplicate review" }, { status: 409 });
+  return NextResponse.json({ success: true }, { status: 201 });
 }

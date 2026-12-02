@@ -1,8 +1,15 @@
 import { NextResponse } from "next/server";
-import { promises as fs } from "fs";
-import path from "path";
+import { authorize } from "@/src/lib/server/auth";
+import { isAdmin, ownsAgencyResource, ownsGuide } from "@/src/lib/server/scope";
+import { dataFile, readJson, updateJson } from "@/src/lib/server/store";
+import {
+  guideSchema,
+  guideUpdateSchema,
+  idSchema,
+  parseJson,
+} from "@/src/lib/server/validation";
 
-const DATA_FILE = path.join(process.cwd(), "data", "guides.json");
+const DATA_FILE = dataFile("guides.json");
 
 export interface IdDocument {
   type: "cni" | "passport";
@@ -23,60 +30,81 @@ export interface GuideData {
   photo?: string;
   paymentMethod?: string;
   commission?: number;
-  price?: number; // tarif journalier (FCFA)
-  userId?: string; // compte utilisateur associé (messagerie)
+  price?: number;
+  userId?: string;
 }
 
-async function readGuides(): Promise<GuideData[]> {
-  try {
-    const raw = await fs.readFile(DATA_FILE, "utf-8");
-    return JSON.parse(raw);
-  } catch {
-    return [];
-  }
-}
+type Guide = Record<string, unknown> & { id?: string; agencyId?: string };
 
-async function writeGuides(data: GuideData[]) {
-  await fs.mkdir(path.dirname(DATA_FILE), { recursive: true });
-  await fs.writeFile(DATA_FILE, JSON.stringify(data, null, 2), "utf-8");
-}
+const forbidden = () => NextResponse.json({ error: "forbidden" }, { status: 403 });
+const notFound = () => NextResponse.json({ error: "Guide not found" }, { status: 404 });
 
+/** Annuaire public des guides, éventuellement filtré par agence. */
 export async function GET(request: Request) {
-  const url = new URL(request.url);
-  const agencyId = url.searchParams.get("agencyId");
-  const guides = await readGuides();
-  if (agencyId) {
-    return NextResponse.json(guides.filter(g => g.agencyId === agencyId));
-  }
-  return NextResponse.json(guides);
+  const guides = await readJson<Guide[]>(DATA_FILE, []);
+  const agencyId = new URL(request.url).searchParams.get("agencyId");
+  return NextResponse.json(agencyId ? guides.filter((g) => g.agencyId === agencyId) : guides);
 }
 
 export async function POST(request: Request) {
-  const guide = await request.json();
-  const guides = await readGuides();
+  const { user, response } = await authorize(request, ["agency", "admin"]);
+  if (response) return response;
+
+  const { data, response: invalid } = await parseJson(request, guideSchema);
+  if (invalid) return invalid;
+  const guide = data! as Guide;
+  if (!ownsAgencyResource(user!, guide.agencyId)) return forbidden();
   guide.id = guide.id || `g_${Date.now()}`;
-  guides.push(guide);
-  await writeGuides(guides);
+
+  const result = await updateJson<Guide[]>(DATA_FILE, [], (guides) => {
+    if (guides.some((item) => item.id === guide.id)) return null;
+    return [...guides, guide];
+  });
+  if (!result) return NextResponse.json({ error: "Guide already exists" }, { status: 409 });
   return NextResponse.json(guide, { status: 201 });
 }
 
 export async function PUT(request: Request) {
-  const updated = await request.json();
-  const guides = await readGuides();
-  const idx = guides.findIndex(g => g.id === updated.id);
-  if (idx === -1) return NextResponse.json({ error: "Guide not found" }, { status: 404 });
-  guides[idx] = { ...guides[idx], ...updated };
-  await writeGuides(guides);
-  return NextResponse.json(guides[idx]);
+  const { user, response } = await authorize(request, ["agency", "admin"]);
+  if (response) return response;
+
+  const { data, response: invalid } = await parseJson(request, guideUpdateSchema);
+  if (invalid) return invalid;
+  const { id, ...updates } = data! as Guide;
+
+  const result = await updateJson<Guide[]>(DATA_FILE, [], (guides) => {
+    const index = guides.findIndex((item) => item.id === id);
+    if (index === -1) return null;
+    const existing = guides[index];
+    if (!ownsGuide(user!, existing)) return undefined;
+    // Un guide ne peut pas être transféré vers une autre agence sans l'admin.
+    if (!isAdmin(user!) && updates.agencyId && !ownsAgencyResource(user!, updates.agencyId)) {
+      return undefined;
+    }
+    const next = [...guides];
+    next[index] = { ...existing, ...updates, id };
+    return next;
+  });
+  if (result === undefined) return forbidden();
+  if (result === null) return notFound();
+  const index = result.findIndex((item) => item.id === id);
+  return NextResponse.json(result[index]);
 }
 
 export async function DELETE(request: Request) {
-  const { id } = await request.json();
-  const guides = await readGuides();
-  const filtered = guides.filter(g => g.id !== id);
-  if (filtered.length === guides.length) {
-    return NextResponse.json({ error: "Guide not found" }, { status: 404 });
-  }
-  await writeGuides(filtered);
+  const { user, response } = await authorize(request, ["agency", "admin"]);
+  if (response) return response;
+
+  const { data, response: invalid } = await parseJson(request, idSchema);
+  if (invalid) return invalid;
+
+  const result = await updateJson<Guide[]>(DATA_FILE, [], (guides) => {
+    const target = guides.find((item) => item.id === data!.id);
+    if (!target) return null;
+    if (!ownsGuide(user!, target)) return undefined;
+    return guides.filter((item) => item.id !== data!.id);
+  });
+  if (result === undefined) return forbidden();
+  if (result === null) return notFound();
   return NextResponse.json({ success: true });
 }

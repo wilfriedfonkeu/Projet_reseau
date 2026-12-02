@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# authentification (base de comptes avec mots de passe hashés)
+/data/users.json

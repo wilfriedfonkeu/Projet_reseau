@@ -1,10 +1,11 @@
 "use client";
+import { DtImage } from "@/src/components/ui/dt-image";
 
 import { useState, useEffect, Fragment } from "react";
 import { useRouter } from "next/navigation";
 import { DashboardShell } from "@/src/components/dt-sidebar";
 import Link from "next/link";
-import { LayoutDashboard, Megaphone, Wallet, Users, CreditCard, Settings, CheckCircle2, AlertCircle, Building2, X, MessageSquare, Hotel, Bus, Star, UserPlus, Trash2, ExternalLink, Handshake, FileText, Plus, Pencil, MoreHorizontal, Search, SlidersHorizontal, Check, Ban, Camera, ChevronDown } from "lucide-react";
+import { LayoutDashboard, Megaphone, Wallet, Users, CreditCard, Settings, CheckCircle2, AlertCircle, Building2, X, MessageSquare, Hotel, Bus, UserPlus, Trash2, ExternalLink, Handshake, FileText, Plus, Pencil, MoreHorizontal, Search, SlidersHorizontal, Check, Ban, Camera, ChevronDown } from "lucide-react";
 import { Card, CardContent } from "@/src/components/ui/card";
 import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
@@ -13,7 +14,7 @@ import { Textarea } from "@/src/components/ui/textarea";
 import { Badge } from "@/src/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/src/components/ui/table";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/src/components/ui/dropdown-menu";
-import { COMMISSION_RATE, AGENCIES, PACKS, HOTELS_NEARBY, saveCustomOffer, removeCustomOffer, hidePack, unhidePack, isPackHidden, getAllPacks, loadCustomOffers, getReservationsByAgency, loadSavedReservations, setReservationStatus, deleteReservation, loadGuides, getAllGuides, updateCustomOffer, loadPartners, getPartnersByAgency, savePartner, updatePartner, removePartner, getReservationRevenue, getSubscriptionPlans, loadSubscriptionPlans, DEFAULT_SUBSCRIPTION_PLANS, type PartnerData, type PartnerType, type PartnerStatus, type ReservationData, type GuideData, type SubscriptionPlan } from "@/src/lib/njangui-data";
+import { COMMISSION_RATE, AGENCIES, PACKS, HOTELS_NEARBY, saveCustomOffer, removeCustomOffer, hidePack, unhidePack, isPackHidden, getAllPacks, getReservationsByAgency, loadSavedReservations, setReservationStatus, deleteReservation, loadGuides, getAllGuides, updateCustomOffer, loadPartners, getPartnersByAgency, savePartner, updatePartner, removePartner, getReservationRevenue, getSubscriptionPlans, loadSubscriptionPlans, DEFAULT_SUBSCRIPTION_PLANS, type PartnerData, type PartnerType, type PartnerStatus, type ReservationData, type GuideData, type SubscriptionPlan, type PackItem } from "@/src/lib/njangui-data";
 import { useOffersLoader } from "@/src/hooks/use-offers-loader";
 import { LineChart, Line, XAxis, YAxis, ResponsiveContainer, Tooltip, Legend } from "recharts";
 import { DtMessenger } from "@/src/components/dt-messenger";
@@ -78,7 +79,7 @@ function FilterBar({
               <SlidersHorizontal size={14} />
               <span className="hidden sm:inline">{t("filters_title")}</span>
               {activeCount > 0 && (
-                <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-[#EA580C] px-1 text-[10px] font-bold text-white">
+                <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[10px] font-bold text-white">
                   {activeCount}
                 </span>
               )}
@@ -91,7 +92,7 @@ function FilterBar({
                 <DropdownMenuLabel>{group.label}</DropdownMenuLabel>
                 {group.options.map((option) => (
                   <DropdownMenuItem key={option.key} onSelect={() => group.onChange(option.key)}>
-                    <Check size={14} className={group.value === option.key ? "text-[#EA580C]" : "opacity-0"} />
+                    <Check size={14} className={group.value === option.key ? "text-brand" : "opacity-0"} />
                     {option.label}
                   </DropdownMenuItem>
                 ))}
@@ -109,19 +110,55 @@ function FilterBar({
   );
 }
 
+type AgencyDeepLink = {
+  active: string;
+  selectingFor: "hotelier" | "transport" | "guide" | null;
+  partnerFilter: "all" | PartnerType;
+  dm: string | null;
+};
+
+/** Lit une fois l'URL au montage : évite de synchroniser des états dans un effet. */
+function readAgencyDeepLink(): AgencyDeepLink {
+  const fallback: AgencyDeepLink = { active: "overview", selectingFor: null, partnerFilter: "all", dm: null };
+  if (typeof window === "undefined") return fallback;
+  const params = new URLSearchParams(window.location.search);
+  const dm = params.get("dm");
+  if (dm) return { ...fallback, active: "messages", dm };
+
+  const select = params.get("select");
+  if (select === "hotelier" || select === "transport" || select === "guide") {
+    return {
+      ...fallback,
+      active: select === "guide" ? "guides" : "partners",
+      selectingFor: select,
+      partnerFilter: select === "hotelier" ? "hotelier" : "agence-voyages",
+    };
+  }
+
+  const tab = params.get("tab");
+  if (tab === "publications" || tab === "partners" || tab === "guides") {
+    return { ...fallback, active: tab };
+  }
+  return fallback;
+}
+
+/** Identifiant monétone pour les nouvelles entités créées côté client. */
+let entitySequence = 0;
+function makeEntityId(prefix: string): string {
+  entitySequence += 1;
+  return `${prefix}_${entitySequence}_${Date.now().toString(36)}`;
+}
+
 export default function AgencyDashboard() {
   const offersReady = useOffersLoader();
   const [active, setActive] = useState("overview");
-  const { user: authUser, updateProfile } = useAuth();
-  const [companyName, setCompanyName] = useState("");
-  const [agencyCity, setAgencyCity] = useState("");
-  const [agencyPhone, setAgencyPhone] = useState("");
+  const { user: authUser, loading: authLoading, updateProfile, refresh } = useAuth();
   const [showOfferModal, setShowOfferModal] = useState(false);
   const [editingOfferId, setEditingOfferId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [offerForm, setOfferForm] = useState({
-    name: "", category: "Détente", duration: "", desc: "", image: "", city: "",
+    name: "", category: "Détente", duration: "", desc: "", image: "", images: [] as string[], city: "",
     guideIds: [] as string[], hotelPartnerIds: [] as string[], transportPartnerIds: [] as string[],
     agencyMargin: "0", places: "1",
   });
@@ -154,7 +191,9 @@ export default function AgencyDashboard() {
   const [showPartnerPicker, setShowPartnerPicker] = useState(false);
   const [partnerPickerSearch, setPartnerPickerSearch] = useState("");
   const [partnerPickerType, setPartnerPickerType] = useState<"all" | "hotel" | "agence-voyages">("all");
-  const [registeredPartners, setRegisteredPartners] = useState<DtUser[]>([]);
+  const [registeredPartners, setRegisteredPartners] = useState<DtUser[]>(() =>
+    getUsersByRoles(["hotel", "agence-voyages"])
+  );
   const [messageTarget, setMessageTarget] = useState<{ id: string; nonce: number } | null>(null);
   const router = useRouter();
   const { t, lang } = useLang();
@@ -175,14 +214,11 @@ export default function AgencyDashboard() {
   const agencyId = agency?.id ?? `agency_${authUser?.id ?? "new"}`;
 
   useEffect(() => {
+    if (authLoading) return;
     if (!authUser || authUser.role !== "agency") {
       router.replace("/auth");
       return;
     }
-    const currentUser = authUser;
-    setCompanyName(currentUser.companyName ?? currentUser.firstName);
-    setAgencyCity(currentUser.city ?? "");
-    setAgencyPhone(currentUser.phone);
     Promise.all([
       loadSavedReservations(),
       loadGuides(),
@@ -194,35 +230,31 @@ export default function AgencyDashboard() {
       setPartners(getPartnersByAgency(agencyId));
       setSubscriptionPlans([...getSubscriptionPlans()]);
     });
-  }, [authUser, router, agencyId, offersReady]);
+  }, [authUser, authLoading, router, agencyId, offersReady]);
 
   // Comptes réellement inscrits sur Njangui (hôteliers + agences de voyages)
   useEffect(() => {
-    setRegisteredPartners(getUsersByRoles(["hotel", "agence-voyages"]));
+    const sync = () => setRegisteredPartners(getUsersByRoles(["hotel", "agence-voyages"]));
+    window.addEventListener("dt-auth-change", sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener("dt-auth-change", sync);
+      window.removeEventListener("storage", sync);
+    };
   }, []);
 
-  // Liens directs : ouvre la section Message ou la sélection demandée depuis « Nouvelle offre »
+  // Liens directs : appliqués après l'hydratation pour garder un HTML serveur stable.
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("dm")) {
-      setActive("messages");
-      return;
-    }
-    const select = params.get("select");
-    if (select === "hotelier" || select === "transport" || select === "guide") {
-      setSelectingFor(select);
-      if (select === "guide") {
-        setActive("guides");
-      } else {
-        setPartnerFilter(select === "hotelier" ? "hotelier" : "agence-voyages");
-        setActive("partners");
-      }
-      return;
-    }
-    const tab = params.get("tab");
-    if (tab === "publications" || tab === "partners" || tab === "guides") {
-      setActive(tab);
-    }
+    let mounted = true;
+    void Promise.resolve().then(() => {
+      if (!mounted) return;
+      const link = readAgencyDeepLink();
+      if (link.active !== "overview") setActive(link.active);
+      if (link.selectingFor) setSelectingFor(link.selectingFor);
+      if (link.partnerFilter !== "all") setPartnerFilter(link.partnerFilter);
+      if (link.dm) setMessageTarget({ id: link.dm, nonce: 0 });
+    });
+    return () => { mounted = false; };
   }, []);
 
   const messageHref = (contactId: string) => `/dashboard/agency?dm=${encodeURIComponent(contactId)}`;
@@ -282,7 +314,7 @@ export default function AgencyDashboard() {
   };
 
   const openContact = (contactId: string) => {
-    setMessageTarget({ id: contactId, nonce: Date.now() });
+    setMessageTarget((prev) => ({ id: contactId, nonce: (prev?.nonce ?? 0) + 1 }));
     setActive("messages");
     window.history.replaceState(null, "", messageHref(contactId));
   };
@@ -290,7 +322,7 @@ export default function AgencyDashboard() {
   const agencyOffers = getAllPacks().filter(p => p.agencyId === agencyId);
   const filteredOffers = agencyOffers.filter((p) => {
     const q = publicationSearch.trim().toLowerCase();
-    const matchSearch = !q || [p.name, p.category, (p as any).location, p.duration].some(v => String(v ?? "").toLowerCase().includes(q));
+    const matchSearch = !q || [p.name, p.category, p.location, p.duration].some(v => String(v ?? "").toLowerCase().includes(q));
     const matchStatus = publicationStatus === "all" || (publicationStatus === "online" ? !isPackHidden(p.id) : isPackHidden(p.id));
     return matchSearch && matchStatus;
   });
@@ -454,7 +486,7 @@ export default function AgencyDashboard() {
       toast.success(clausesOnly ? t("clauses_updated") : t("partner_updated"));
     } else {
       await savePartner({
-        id: `par_${Date.now()}`, agencyId,
+        id: makeEntityId("par"), agencyId,
         name: partnerForm.name.trim(), type: partnerForm.type, city: partnerForm.city,
         contact: partnerForm.contact, email: partnerForm.email, phone: partnerForm.phone,
         status: partnerForm.status, userId: partnerForm.userId || undefined, contract,
@@ -686,6 +718,9 @@ export default function AgencyDashboard() {
       toast.error(t("fill_all_fields_error"));
       return;
     }
+    const offerImages = offerForm.images.length
+      ? offerForm.images
+      : offerForm.image ? [offerForm.image] : [];
     const cityCoords: Record<string, { lat: number; lng: number }> = {
       "Douala": { lat: 4.0511, lng: 9.7679 },
       "Yaoundé": { lat: 3.8667, lng: 11.5167 },
@@ -716,16 +751,17 @@ export default function AgencyDashboard() {
         category: offerForm.category,
         duration: offerForm.duration,
         desc: offerForm.desc || "Nouvelle offre",
-        image: offerForm.image || "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=600&q=80",
+        image: offerImages[0] || "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=600&q=80",
+        images: offerImages,
         location: offerForm.city || "Cameroun",
         lat: coords.lat,
         lng: coords.lng,
         ...pricing,
-      } as any);
+      });
       toast.success(`\u00AB ${offerForm.name} \u00BB ${t("offer_updated")}`);
     } else {
       const newOffer = {
-        id: `off_${Date.now()}`,
+        id: makeEntityId("off"),
         location: offerForm.city || "Cameroun",
         lat: coords.lat,
         lng: coords.lng,
@@ -733,34 +769,35 @@ export default function AgencyDashboard() {
         category: offerForm.category,
         duration: offerForm.duration,
         desc: offerForm.desc || "Nouvelle offre",
-        image: offerForm.image || "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=600&q=80",
+        image: offerImages[0] || "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=600&q=80",
+        images: offerImages,
         agencyId,
         ...pricing,
       };
-      await saveCustomOffer(newOffer as any);
+      await saveCustomOffer(newOffer);
       toast.success(`\u00AB ${newOffer.name} \u00BB ${t("offer_published")}`);
     }
     setEditingOfferId(null);
-    setOfferForm({ name: "", category: "Détente", duration: "", desc: "", image: "", city: "", guideIds: [], hotelPartnerIds: [], transportPartnerIds: [], agencyMargin: "0", places: "1" });
+    setOfferForm({ name: "", category: "Détente", duration: "", desc: "", image: "", images: [], city: "", guideIds: [], hotelPartnerIds: [], transportPartnerIds: [], agencyMargin: "0", places: "1" });
     setShowOfferModal(false);
   };
 
-  const openEditOffer = (p: any) => {
+  const openEditOffer = (p: PackItem) => {
     setEditingOfferId(p.id);
-    const extra = p as any;
     setOfferForm({
       name: p.name,
       category: p.category,
       duration: p.duration,
       desc: p.desc,
       image: p.image,
+      images: p.images ?? (p.image ? [p.image] : []),
       city: p.location,
-      guideIds: extra.guideIds ?? [],
-      hotelPartnerIds: extra.hotelPartnerIds ?? (extra.hotelPartnerId ? [extra.hotelPartnerId] : []),
-      transportPartnerIds: extra.transportPartnerIds ?? (extra.transportPartnerId ? [extra.transportPartnerId] : []),
-      places: String(extra.places ?? 1),
+      guideIds: p.guideIds ?? [],
+      hotelPartnerIds: p.hotelPartnerIds ?? (p.hotelPartnerId ? [p.hotelPartnerId] : []),
+      transportPartnerIds: p.transportPartnerIds ?? (p.transportPartnerId ? [p.transportPartnerId] : []),
+      places: String(p.places ?? 1),
       // Anciennes offres sans part enregistrée : on conserve leur prix initial
-      agencyMargin: String(extra.agencyMargin ?? p.price),
+      agencyMargin: String(p.agencyMargin ?? p.price),
     });
     setShowOfferModal(true);
   };
@@ -788,24 +825,63 @@ export default function AgencyDashboard() {
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    // Le serveur n'accepte que ces types et 5 Mo : on le vérifie avant l'envoi
+    // pour afficher un message précis au lieu d'un "Une erreur est survenue".
+    const allowedTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+    if (!allowedTypes.includes(file.type)) {
+      toast.error(t("upload_unsupported_format"));
+      e.target.value = "";
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error(t("upload_too_large"));
+      e.target.value = "";
+      return;
+    }
+
     setUploadingAvatar(true);
     const fd = new FormData();
     fd.append("file", file);
+    // Le champ `agency` est conservé pour compatibilité, mais le dossier de
+    // destination est désormais dérivé de la session serveur, pas du formulaire.
     fd.append("agency", authUser?.companyName ?? "agence");
     try {
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const data = await res.json();
-      if (data.url) {
-        updateProfile({ avatar: data.url });
-        toast.success(t("profile_photo_updated"));
-      } else {
-        toast.error(t("error_occurred"));
+      const res = await fetch("/api/upload", {
+        method: "POST",
+        body: fd,
+        credentials: "same-origin",
+      });
+      const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+
+      if (!res.ok || !data.url) {
+        if (res.status === 401) {
+          // Cookie de session absent/expiré (ancienne session localStorage) :
+          // on resynchronise pour déclencher la redirection vers /auth.
+          toast.error(t("upload_session_expired"));
+          await refresh();
+        } else if (res.status === 413) {
+          toast.error(t("upload_too_large"));
+        } else if (res.status === 415) {
+          toast.error(t("upload_unsupported_format"));
+        } else {
+          toast.error(data.error ?? t("error_occurred"));
+        }
+        return;
       }
+
+      const updated = await updateProfile({ avatar: data.url });
+      if (!updated) {
+        toast.error(t("error_occurred"));
+        return;
+      }
+      toast.success(t("profile_photo_updated"));
     } catch {
       toast.error(t("error_occurred"));
+    } finally {
+      setUploadingAvatar(false);
+      e.target.value = "";
     }
-    setUploadingAvatar(false);
-    e.target.value = "";
   };
 
   return (
@@ -818,22 +894,22 @@ export default function AgencyDashboard() {
           </CardContent></Card>
         )}
         {!tenant.subscribed ? (
-          <Card className="border-[#EA580C] bg-[#EA580C]/5"><CardContent className="p-5 flex flex-wrap items-center gap-3 justify-between">
+          <Card className="border-brand bg-brand/5"><CardContent className="p-5 flex flex-wrap items-center gap-3 justify-between">
             <div className="flex items-center gap-3">
-              <AlertCircle className="text-[#EA580C]" />
+              <AlertCircle className="text-brand" />
               <div>
                 <div className="font-bold text-foreground">{t("subscription_required")}</div>
                 <div className="text-sm text-muted-foreground">{t("subscription_required_desc")}</div>
               </div>
             </div>
-            <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={() => setActive("subscription")}>{t("choose_plan_btn")}</Button>
+            <Button className="bg-brand hover:bg-brand-dark" onClick={() => setActive("subscription")}>{t("choose_plan_btn")}</Button>
           </CardContent></Card>
         ) : (
-          <Card className="border-[#EA580C]/30 bg-card"><CardContent className="p-4 flex flex-wrap gap-3 items-center justify-between">
+          <Card className="border-brand/30 bg-card"><CardContent className="p-4 flex flex-wrap gap-3 items-center justify-between">
             <div className="flex items-center gap-2 text-foreground">
-              <CheckCircle2 className="text-[#EA580C]" size={18} />
+              <CheckCircle2 className="text-brand" size={18} />
               <span className="font-semibold">{t("subscription_active")} {plan.label}</span>
-              <Badge className="bg-[#EA580C] text-white">{tenant.usedPubs}/{plan.publications} {t("publications_badge")}</Badge>
+              <Badge className="bg-brand text-white">{tenant.usedPubs}/{plan.publications} {t("publications_badge")}</Badge>
             </div>
             <Button size="sm" variant="outline" onClick={() => setActive("subscription")}>{t("manage_subscription_btn")}</Button>
           </CardContent></Card>
@@ -863,8 +939,8 @@ export default function AgencyDashboard() {
               <ResponsiveContainer width="100%" height={260}>
                 <LineChart data={dashboardMonthlyRevenue}>
                   <XAxis dataKey="mois" /><YAxis /><Tooltip /><Legend />
-                  <Line type="monotone" dataKey="brut" stroke="#EA580C" strokeWidth={3} name={t("brut_label")} />
-                  <Line type="monotone" dataKey="net" stroke="#F97316" strokeWidth={3} strokeDasharray="4 4" name={t("net_label")} />
+                  <Line type="monotone" dataKey="brut" stroke="hsl(var(--brand))" strokeWidth={3} name={t("brut_label")} />
+                  <Line type="monotone" dataKey="net" stroke="hsl(var(--brand-light))" strokeWidth={3} strokeDasharray="4 4" name={t("net_label")} />
                 </LineChart>
               </ResponsiveContainer>
             )}
@@ -880,7 +956,7 @@ export default function AgencyDashboard() {
               <p className="text-xs text-muted-foreground mt-0.5">{t("quota_desc")} {plan.label}.</p>
             </div>
             <Button
-              className="bg-[#EA580C] hover:bg-[#C2410C]"
+              className="bg-brand hover:bg-brand-dark"
               disabled={!tenant.subscribed || agencyOffers.length >= plan.publications}
               onClick={() => setShowOfferModal(true)}
             >{t("new_offer_btn")}</Button>
@@ -951,13 +1027,13 @@ export default function AgencyDashboard() {
           {(selectingFor === "hotelier" || selectingFor === "transport") && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-orange-200 bg-orange-50 px-4 py-3">
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                <CheckCircle2 size={16} className="text-[#EA580C]" />
-                <span className="font-semibold text-[#EA580C]">
+                <CheckCircle2 size={16} className="text-brand" />
+                <span className="font-semibold text-brand">
                   {selectingFor === "hotelier" ? t("choose_hotelier_title") : t("choose_transport_title")}
                 </span>
                 <span className="text-muted-foreground">{t("choose_selection_hint")}</span>
               </div>
-              <Button size="sm" className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={finishSelection}>
+              <Button size="sm" className="bg-brand hover:bg-brand-dark" onClick={finishSelection}>
                 {t("finish_selection_btn")}
               </Button>
             </div>
@@ -967,7 +1043,7 @@ export default function AgencyDashboard() {
               <div>
                 <h3 className="font-bold text-foreground text-lg">{t("partners_page_heading")}</h3>
               </div>
-              <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={openAddPartner}>
+              <Button className="bg-brand hover:bg-brand-dark" onClick={openAddPartner}>
                 <Plus size={16} className="mr-1" /> {t("add_partner_btn")}
               </Button>
             </div>
@@ -1008,7 +1084,7 @@ export default function AgencyDashboard() {
                               aria-label={p.name}
                               checked={(selectingFor === "hotelier" ? offerForm.hotelPartnerIds : offerForm.transportPartnerIds).includes(p.id)}
                               onChange={() => togglePartnerSelection(p)}
-                              className="h-4 w-4 accent-[#EA580C]"
+                              className="h-4 w-4 accent-brand"
                             />
                           </TableCell>
                         )}
@@ -1017,9 +1093,9 @@ export default function AgencyDashboard() {
                             {(() => {
                               const avatar = getPartnerAvatar(p);
                               return avatar ? (
-                                <img src={avatar} alt={p.name} className="h-10 w-10 shrink-0 rounded-full object-cover" />
+                                <DtImage src={avatar} alt={p.name} className="h-10 w-10 shrink-0 rounded-full object-cover" />
                               ) : (
-                                <div className="w-10 h-10 rounded-full bg-orange-100 text-[#EA580C] flex items-center justify-center shrink-0">
+                                <div className="w-10 h-10 rounded-full bg-orange-100 text-brand flex items-center justify-center shrink-0">
                                   {p.type === "hotelier" ? <Hotel size={18} /> : <Bus size={18} />}
                                 </div>
                               );
@@ -1039,7 +1115,7 @@ export default function AgencyDashboard() {
                             {p.status === "Actif" ? t("partner_status_active") : p.status === "En attente" ? t("partner_status_pending") : t("partner_status_suspended")}
                           </Badge>
                         </TableCell>
-                        <TableCell className="font-semibold text-[#EA580C]">
+                        <TableCell className="font-semibold text-brand">
                           {p.contract?.commissionRate ?? 0}%
                         </TableCell>
                         <TableCell className="text-right">
@@ -1087,11 +1163,11 @@ export default function AgencyDashboard() {
           {selectingFor === "guide" && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-orange-200 bg-orange-50 px-4 py-3">
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                <CheckCircle2 size={16} className="text-[#EA580C]" />
-                <span className="font-semibold text-[#EA580C]">{t("choose_guide_title")}</span>
+                <CheckCircle2 size={16} className="text-brand" />
+                <span className="font-semibold text-brand">{t("choose_guide_title")}</span>
                 <span className="text-muted-foreground">{t("choose_selection_hint")}</span>
               </div>
-              <Button size="sm" className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={finishSelection}>
+              <Button size="sm" className="bg-brand hover:bg-brand-dark" onClick={finishSelection}>
                 {t("finish_selection_btn")}
               </Button>
             </div>
@@ -1102,7 +1178,7 @@ export default function AgencyDashboard() {
                 <h3 className="font-bold text-foreground">{t("guides_heading")}</h3>
                 <p className="text-xs text-muted-foreground mt-0.5">{t("guides_desc")}</p>
               </div>
-              <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={openAddGuide}>
+              <Button className="bg-brand hover:bg-brand-dark" onClick={openAddGuide}>
                 <UserPlus size={16} className="mr-1" /> {t("add_guide_btn")}
               </Button>
             </div>
@@ -1140,14 +1216,14 @@ export default function AgencyDashboard() {
                             aria-label={g.name}
                             checked={offerForm.guideIds.includes(g.id)}
                             onChange={() => toggleGuideSelection(g)}
-                            className="h-4 w-4 accent-[#EA580C]"
+                            className="h-4 w-4 accent-brand"
                           />
                         </TableCell>
                       )}
                       <TableCell className="font-semibold">
                         <div className="flex items-center gap-3">
                           <div className="w-10 h-10 rounded-full overflow-hidden bg-orange-100">
-                            <img src={g.photo || g.image} alt={g.name} className="w-full h-full object-cover" />
+                            <DtImage src={g.photo || g.image} alt={g.name} className="w-full h-full object-cover" />
                           </div>
                           <span>{g.name}</span>
                         </div>
@@ -1192,9 +1268,9 @@ export default function AgencyDashboard() {
         <Card><CardContent className="p-6 space-y-4">
           <div>
             <h3 className="font-bold text-foreground flex items-center gap-2">
-              <Wallet size={18} className="text-[#EA580C]" /> {t("revenue_heading")}
+              <Wallet size={18} className="text-brand" /> {t("revenue_heading")}
             </h3>
-            <p className="text-xs text-[#EA580C] mt-1">{t("revenue_confirmed_only")}</p>
+            <p className="text-xs text-brand mt-1">{t("revenue_confirmed_only")}</p>
           </div>
           <FilterBar
             t={t}
@@ -1246,20 +1322,20 @@ export default function AgencyDashboard() {
                           <TableCell className="align-top">
                             <div className="text-sm font-medium">{rev.hotel.name}</div>
                             <div className="text-xs text-muted-foreground">{rev.hotel.base.toLocaleString()} {t("fcfa")} × {rev.hotel.rate}%</div>
-                            <div className="text-sm font-bold text-[#EA580C]">+{rev.hotel.commission.toLocaleString()} {t("fcfa")}</div>
+                            <div className="text-sm font-bold text-brand">+{rev.hotel.commission.toLocaleString()} {t("fcfa")}</div>
                           </TableCell>
                           <TableCell className="align-top">
                             <div className="text-sm font-medium">{rev.transport.name}</div>
                             <div className="text-xs text-muted-foreground">{rev.transport.base.toLocaleString()} {t("fcfa")} × {rev.transport.rate}%</div>
-                            <div className="text-sm font-bold text-[#EA580C]">+{rev.transport.commission.toLocaleString()} {t("fcfa")}</div>
+                            <div className="text-sm font-bold text-brand">+{rev.transport.commission.toLocaleString()} {t("fcfa")}</div>
                           </TableCell>
                           <TableCell className="align-top">
                             <div className="text-sm font-medium">{rev.guide.name}</div>
                             <div className="text-xs text-muted-foreground">{rev.guide.base.toLocaleString()} {t("fcfa")} × {rev.guide.rate}%</div>
-                            <div className="text-sm font-bold text-[#EA580C]">+{rev.guide.commission.toLocaleString()} {t("fcfa")}</div>
+                            <div className="text-sm font-bold text-brand">+{rev.guide.commission.toLocaleString()} {t("fcfa")}</div>
                           </TableCell>
                           <TableCell className="align-top text-right font-semibold">+{rev.agencyMargin.toLocaleString()} {t("fcfa")}</TableCell>
-                          <TableCell className="align-top text-right font-bold text-[#EA580C]">{rev.total.toLocaleString()} {t("fcfa")}</TableCell>
+                          <TableCell className="align-top text-right font-bold text-brand">{rev.total.toLocaleString()} {t("fcfa")}</TableCell>
                       </TableRow>
                       ))}
                     </TableBody>
@@ -1271,7 +1347,7 @@ export default function AgencyDashboard() {
                       <TableCell className="text-right">{filteredRevenueTotals.transport.toLocaleString()} {t("fcfa")}</TableCell>
                       <TableCell className="text-right">{filteredRevenueTotals.guide.toLocaleString()} {t("fcfa")}</TableCell>
                       <TableCell className="text-right">{filteredRevenueTotals.margin.toLocaleString()} {t("fcfa")}</TableCell>
-                      <TableCell className="text-right text-[#EA580C]">{filteredRevenueTotals.total.toLocaleString()} {t("fcfa")}</TableCell>
+                      <TableCell className="text-right text-brand">{filteredRevenueTotals.total.toLocaleString()} {t("fcfa")}</TableCell>
                     </TableRow>
                   </tfoot>
                 </Table>
@@ -1391,27 +1467,29 @@ export default function AgencyDashboard() {
             {subscriptionPlans.filter((p) => p.published !== false).map((p) => {
               const isActive = tenant.subscribed && p.id === tenant.plan;
               return (
-                <Card key={p.id} className={`relative ${p.popular ? "border-2 border-[#EA580C] shadow-xl" : ""}`}>
-                  {p.popular && <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-[#EA580C] text-white text-xs font-bold px-3 py-1 rounded-full">{t("recommended")}</div>}
+                <Card key={p.id} className={`relative ${p.popular ? "border-2 border-brand shadow-xl" : ""}`}>
+                  {p.popular && <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-brand text-white text-xs font-bold px-3 py-1 rounded-full">{t("recommended")}</div>}
                   <CardContent className="p-6 text-center">
                     <h4 className="font-bold text-lg text-foreground">{p.label}</h4>
                     <div className="mt-3">
-                      <span className="text-3xl font-bold text-[#EA580C]">{p.price.toLocaleString()}</span>
+                      <span className="text-3xl font-bold text-brand">{p.price.toLocaleString()}</span>
                       <span className="text-sm text-muted-foreground"> {t("fcfa")} / {p.period}</span>
                     </div>
-                    {p.save && <Badge className="bg-[#EA580C]/10 text-[#EA580C] mt-2">{t("save_label")} {p.save}</Badge>}
+                    {p.save && <Badge className="bg-brand/10 text-brand mt-2">{t("save_label")} {p.save}</Badge>}
                     <ul className="text-sm text-left mt-4 space-y-2">
-                      <li className="flex gap-2"><CheckCircle2 size={16} className="text-[#EA580C] shrink-0" /> {p.publications} {t("publications_count")}</li>
-                      <li className="flex gap-2"><CheckCircle2 size={16} className="text-[#EA580C] shrink-0" /> {t("dedicated_interface")}</li>
-                      <li className="flex gap-2"><CheckCircle2 size={16} className="text-[#EA580C] shrink-0" /> {t("realtime_stats_label")}</li>
-                      <li className="flex gap-2"><CheckCircle2 size={16} className="text-[#EA580C] shrink-0" /> {t("priority_support")}</li>
+                      <li className="flex gap-2"><CheckCircle2 size={16} className="text-brand shrink-0" /> {p.publications} {t("publications_count")}</li>
+                      <li className="flex gap-2"><CheckCircle2 size={16} className="text-brand shrink-0" /> {t("dedicated_interface")}</li>
+                      <li className="flex gap-2"><CheckCircle2 size={16} className="text-brand shrink-0" /> {t("realtime_stats_label")}</li>
+                      <li className="flex gap-2"><CheckCircle2 size={16} className="text-brand shrink-0" /> {t("priority_support")}</li>
                     </ul>
                     <Button
-                      className={`w-full mt-5 ${isActive ? "bg-muted text-muted-foreground" : "bg-[#EA580C] hover:bg-[#C2410C] text-white"}`}
+                      className={`w-full mt-5 ${isActive ? "bg-muted text-muted-foreground" : "bg-brand hover:bg-brand-dark text-white"}`}
                       disabled={isActive}
-                      onClick={() => {
-                        const updated = updateProfile({ plan: p.id, verified: true });
+                      onClick={async () => {
+                        // `verified` est décerné par le serveur après validation du plan.
+                        const updated = await updateProfile({ plan: p.id });
                         if (updated) toast.success(`${t("subscription_activated")} ${p.label}`);
+                        else toast.error(t("error_occurred"));
                       }}
                     >{isActive ? t("current_plan_btn") : t("subscribe_btn")}</Button>
                   </CardContent>
@@ -1427,15 +1505,15 @@ export default function AgencyDashboard() {
           <div className="flex items-center gap-4 mb-2">
             <label className="relative shrink-0 cursor-pointer" title={t("profile_photo_hint")}>
               {authUser?.avatar || agency?.logo ? (
-                <img
+                <DtImage
                   src={authUser?.avatar || agency?.logo}
                   alt={tenant.name}
-                  className="h-16 w-16 rounded-full object-cover border-2 border-[#EA580C]/20"
+                  className="h-16 w-16 rounded-full object-cover border-2 border-brand/20"
                 />
               ) : (
-                <div className="h-16 w-16 rounded-full bg-[#EA580C]/10 text-[#EA580C] flex items-center justify-center"><Building2 size={26} /></div>
+                <div className="h-16 w-16 rounded-full bg-brand/10 text-brand flex items-center justify-center"><Building2 size={26} /></div>
               )}
-              <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-[#EA580C] text-white ring-2 ring-background">
+              <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-brand text-white ring-2 ring-background">
                 <Camera size={13} />
               </span>
               <input type="file" accept="image/*" className="hidden" onChange={handleAvatarUpload} disabled={uploadingAvatar} />
@@ -1448,14 +1526,14 @@ export default function AgencyDashboard() {
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <div><Label>{t("agency_name_label")}</Label><Input defaultValue={tenant.name} /></div>
-            <div><Label>{t("city_label")}</Label><Input defaultValue={tenant.city} /></div>
+            <div><Label htmlFor="dashboardagencypag-agencynamelabel">{t("agency_name_label")}</Label><Input id="dashboardagencypag-agencynamelabel" defaultValue={tenant.name} /></div>
+            <div><Label htmlFor="dashboardagencypag-citylabel">{t("city_label")}</Label><Input id="dashboardagencypag-citylabel" defaultValue={tenant.city} /></div>
           </div>
-          <div><Label>{t("email_label_pro")}</Label><Input defaultValue={authUser?.email ?? ""} /></div>
-          <div><Label>{t("phone_label")}</Label><Input defaultValue={authUser?.phone ?? ""} /></div>
-          <div><Label>{t("public_desc_label")}</Label><Textarea rows={3} defaultValue={agency?.desc ?? ""} /></div>
-          <div><Label>{t("iban_label")}</Label><Input placeholder={t("iban_placeholder")} /></div>
-          <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={() => toast.success(t("profile_updated_toast"))}>{t("save_btn")}</Button>
+          <div><Label htmlFor="dashboardagencypag-emaillabelpro">{t("email_label_pro")}</Label><Input id="dashboardagencypag-emaillabelpro" defaultValue={authUser?.email ?? ""} /></div>
+          <div><Label htmlFor="dashboardagencypag-phonelabel">{t("phone_label")}</Label><Input id="dashboardagencypag-phonelabel" defaultValue={authUser?.phone ?? ""} /></div>
+          <div><Label htmlFor="dashboardagencypag-publicdesclabel">{t("public_desc_label")}</Label><Textarea id="dashboardagencypag-publicdesclabel" rows={3} defaultValue={agency?.desc ?? ""} /></div>
+          <div><Label htmlFor="dashboardagencypag-ibanlabel">{t("iban_label")}</Label><Input id="dashboardagencypag-ibanlabel" placeholder={t("iban_placeholder")} /></div>
+          <Button className="bg-brand hover:bg-brand-dark" onClick={() => toast.success(t("profile_updated_toast"))}>{t("save_btn")}</Button>
           <Button variant="outline" className="ml-2" onClick={() => router.push("/")}>{t("view_public_page_btn")}</Button>
         </CardContent></Card>
       )}
@@ -1468,7 +1546,7 @@ export default function AgencyDashboard() {
             <Card className="w-full max-w-lg max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
               <CardContent className="p-0">
                 <div className="relative">
-                  <img src={pack?.image ?? "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=600&q=80"} alt={detailClient.packName} className="w-full h-44 object-cover rounded-t-xl" />
+                  <DtImage src={pack?.image ?? "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=600&q=80"} alt={detailClient.packName} className="w-full h-44 object-cover rounded-t-xl" />
                   <button onClick={() => setDetailClient(null)} className="absolute top-3 right-3 p-1.5 rounded-full bg-black/40 text-white hover:bg-black/60"><X size={18} /></button>
                   <div className="absolute bottom-3 left-3">
                     <Badge className={
@@ -1486,38 +1564,38 @@ export default function AgencyDashboard() {
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="flex items-center gap-2 text-sm">
-                      <Users size={16} className="text-[#EA580C]" />
+                      <Users size={16} className="text-brand" />
                       <span><span className="font-semibold">{t("modal_client_tourist")}</span><br />{tourist ? `${tourist.firstName} ${tourist.lastName}` : detailClient.userId}</span>
                     </div>
                     <div className="flex items-center gap-2 text-sm">
-                      <Building2 size={16} className="text-[#EA580C]" />
+                      <Building2 size={16} className="text-brand" />
                       <span><span className="font-semibold">{t("modal_client_contact")}</span><br />{tourist?.email ?? "—"}</span>
                     </div>
                     <div className="flex items-center gap-2 text-sm">
-                      <Building2 size={16} className="text-[#EA580C]" />
+                      <Building2 size={16} className="text-brand" />
                       <span><span className="font-semibold">{t("modal_client_phone")}</span><br />{tourist?.phone ?? "—"}</span>
                     </div>
                     <div className="flex items-center gap-2 text-sm">
-                      <Building2 size={16} className="text-[#EA580C]" />
+                      <Building2 size={16} className="text-brand" />
                       <span><span className="font-semibold">{t("modal_client_city")}</span><br />{tourist?.city ?? "—"}</span>
                     </div>
                     <div className="flex items-center gap-2 text-sm">
-                      <Wallet size={16} className="text-[#EA580C]" />
+                      <Wallet size={16} className="text-brand" />
                       <span><span className="font-semibold">{t("modal_client_dates")}</span><br />{detailClient.dates}</span>
                     </div>
                     <div className="flex items-center gap-2 text-sm">
-                      <Wallet size={16} className="text-[#EA580C]" />
+                      <Wallet size={16} className="text-brand" />
                       <span><span className="font-semibold">{t("modal_client_total")}</span><br />{detailClient.totalPrice.toLocaleString()} {t("fcfa")}</span>
                     </div>
                     {detailClient.hotelName && (
                       <div className="flex items-center gap-2 text-sm">
-                        <Hotel size={16} className="text-[#EA580C]" />
-                        <span><span className="font-semibold">{t("accommodation_heading")}</span><br /><span>{detailClient.hotelName}</span>{(() => { const h = HOTELS_NEARBY.find(hx => detailClient.hotelName && hx.name.toLowerCase() === detailClient.hotelName.toLowerCase()); return h ? <Link href={`/hotel/${h.id}`} className="inline ml-1"><ExternalLink size={12} className="text-muted-foreground hover:text-[#EA580C]" /></Link> : null; })()}{detailClient.hotelPrice ? ` · ${detailClient.hotelPrice.toLocaleString()} ${t("fcfa")}` : ""}</span>
+                        <Hotel size={16} className="text-brand" />
+                        <span><span className="font-semibold">{t("accommodation_heading")}</span><br /><span>{detailClient.hotelName}</span>{(() => { const h = HOTELS_NEARBY.find(hx => detailClient.hotelName && hx.name.toLowerCase() === detailClient.hotelName.toLowerCase()); return h ? <Link href={`/hotel/${h.id}`} className="inline ml-1"><ExternalLink size={12} className="text-muted-foreground hover:text-brand" /></Link> : null; })()}{detailClient.hotelPrice ? ` · ${detailClient.hotelPrice.toLocaleString()} ${t("fcfa")}` : ""}</span>
                       </div>
                     )}
                     {detailClient.transportLabel && (
                       <div className="flex items-center gap-2 text-sm">
-                        <Bus size={16} className="text-[#EA580C]" />
+                        <Bus size={16} className="text-brand" />
                         <span><span className="font-semibold">{t("transport_heading")}</span><br />{detailClient.transportLabel}{detailClient.transportPrice ? ` · ${detailClient.transportPrice.toLocaleString()} ${t("fcfa")}` : ""}</span>
                       </div>
                     )}
@@ -1543,7 +1621,7 @@ export default function AgencyDashboard() {
               </div>
               <div className="space-y-3">
                 <div>
-                  <Label>{t("guide_name_label")}</Label>
+                  <Label htmlFor="dashboardagencypag-guidenamelabel">{t("guide_name_label")}</Label>
                   <button
                     type="button"
                     onClick={() => setShowGuidePicker(v => !v)}
@@ -1592,7 +1670,7 @@ export default function AgencyDashboard() {
                               onClick={() => selectRegisteredGuide(g)}
                               className={`flex w-full items-center gap-3 rounded-md px-2 py-2 text-left hover:bg-accent ${isSelected ? "bg-accent" : ""}`}
                             >
-                              <img src={g.photo || g.image} alt={g.name} className="h-9 w-9 shrink-0 rounded-full object-cover" />
+                              <DtImage src={g.photo || g.image} alt={g.name} className="h-9 w-9 shrink-0 rounded-full object-cover" />
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate text-sm font-semibold text-foreground">{g.name}</span>
                                 <span className="block truncate text-xs text-muted-foreground">
@@ -1600,7 +1678,7 @@ export default function AgencyDashboard() {
                                   {g.city ? ` · ${g.city}` : ""}
                                 </span>
                               </span>
-                              {isSelected && <Check size={15} className="shrink-0 text-[#EA580C]" />}
+                              {isSelected && <Check size={15} className="shrink-0 text-brand" />}
                             </button>
                           );
                         })}
@@ -1610,22 +1688,22 @@ export default function AgencyDashboard() {
                 </div>
                 <div>
                   <Label>{t("guide_specialty_label")}</Label>
-                  <Input value={guideForm.specialty} onChange={e => setGuideForm(f => ({ ...f, specialty: e.target.value }))} placeholder={t("guide_specialty_placeholder")} />
+                  <Input id="dashboardagencypag-guidenamelabel" value={guideForm.specialty} onChange={e => setGuideForm(f => ({ ...f, specialty: e.target.value }))} placeholder={t("guide_specialty_placeholder")} />
                 </div>
                 <div>
-                  <Label>{t("guide_city_label")}</Label>
-                  <Input value={guideForm.city} onChange={e => setGuideForm(f => ({ ...f, city: e.target.value }))} placeholder={t("guide_city_placeholder")} />
+                  <Label htmlFor="dashboardagencypag-guidecitylabel">{t("guide_city_label")}</Label>
+                  <Input id="dashboardagencypag-guidecitylabel" value={guideForm.city} onChange={e => setGuideForm(f => ({ ...f, city: e.target.value }))} placeholder={t("guide_city_placeholder")} />
                 </div>
                 <div>
-                  <Label>{t("guide_bio_label")}</Label>
-                  <Textarea rows={2} value={guideForm.bio} onChange={e => setGuideForm(f => ({ ...f, bio: e.target.value }))} placeholder={t("guide_bio_placeholder")} />
+                  <Label htmlFor="dashboardagencypag-guidebiolabel">{t("guide_bio_label")}</Label>
+                  <Textarea id="dashboardagencypag-guidebiolabel" rows={2} value={guideForm.bio} onChange={e => setGuideForm(f => ({ ...f, bio: e.target.value }))} placeholder={t("guide_bio_placeholder")} />
                 </div>
                 <div>
-                  <Label>{t("guide_photo_label")}</Label>
-                  <Input value={guideForm.photo} onChange={e => setGuideForm(f => ({ ...f, photo: e.target.value }))} placeholder={t("guide_photo_placeholder")} />
+                  <Label htmlFor="dashboardagencypag-guidephotolabel">{t("guide_photo_label")}</Label>
+                  <Input id="dashboardagencypag-guidephotolabel" value={guideForm.photo} onChange={e => setGuideForm(f => ({ ...f, photo: e.target.value }))} placeholder={t("guide_photo_placeholder")} />
                 </div>
                 <div>
-                  <Label>{t("guide_id_document_label")}</Label>
+                  <Label htmlFor="dashboardagencypag-guideiddocumentlabel">{t("guide_id_document_label")}</Label>
                   <div className="flex gap-2 mt-1">
                     <select value={guideForm.idType} onChange={e => setGuideForm(f => ({ ...f, idType: e.target.value as "cni" | "passport" }))} className="flex h-10 w-1/3 rounded-md border border-input bg-background px-3 py-2 text-sm">
                       <option value="cni">{t("guide_id_type_cni")}</option>
@@ -1636,24 +1714,34 @@ export default function AgencyDashboard() {
                 </div>
                 <div>
                   <Label>{t("guide_id_file_label")}</Label>
+                  <div className="flex gap-2 mt-1">
+                    <select value={guideForm.idType} onChange={e => setGuideForm(f => ({ ...f, idType: e.target.value as "cni" | "passport" }))} className="flex h-10 w-1/3 rounded-md border border-input bg-background px-3 py-2 text-sm">
+                      <option value="cni">{t("guide_id_type_cni")}</option>
+                      <option value="passport">{t("guide_id_type_passport")}</option>
+                    </select>
+                    <Input id="dashboardagencypag-guideiddocumentlabel" value={guideForm.idNumber} onChange={e => setGuideForm(f => ({ ...f, idNumber: e.target.value }))} placeholder={t("guide_id_number_placeholder")} className="w-2/3" />
+                  </div>
+                </div>
+                <div>
+                  <Label>{t("guide_id_file_label")}</Label>
                   <Input value={guideForm.idFileUrl} onChange={e => setGuideForm(f => ({ ...f, idFileUrl: e.target.value }))} placeholder={t("guide_id_file_placeholder")} />
                 </div>
                 <div>
-                  <Label>{t("guide_payment_label")}</Label>
-                  <Input value={guideForm.paymentMethod} onChange={e => setGuideForm(f => ({ ...f, paymentMethod: e.target.value }))} placeholder={t("guide_payment_placeholder")} />
+                  <Label htmlFor="dashboardagencypag-guidepaymentlabel">{t("guide_payment_label")}</Label>
+                  <Input id="dashboardagencypag-guidepaymentlabel" value={guideForm.paymentMethod} onChange={e => setGuideForm(f => ({ ...f, paymentMethod: e.target.value }))} placeholder={t("guide_payment_placeholder")} />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <Label>{t("guide_commission_label")}</Label>
-                    <Input type="number" min="0" max="100" value={guideForm.commission} onChange={e => setGuideForm(f => ({ ...f, commission: e.target.value }))} placeholder={t("guide_commission_placeholder")} />
+                    <Label htmlFor="dashboardagencypag-guidecommissionlabel">{t("guide_commission_label")}</Label>
+                    <Input id="dashboardagencypag-guidecommissionlabel" type="number" min="0" max="100" value={guideForm.commission} onChange={e => setGuideForm(f => ({ ...f, commission: e.target.value }))} placeholder={t("guide_commission_placeholder")} />
                   </div>
                   <div>
-                    <Label>{t("guide_price_label")}</Label>
-                    <Input type="number" min="0" value={guideForm.price} onChange={e => setGuideForm(f => ({ ...f, price: e.target.value }))} placeholder={t("guide_price_placeholder")} />
+                    <Label htmlFor="dashboardagencypag-guidepricelabel">{t("guide_price_label")}</Label>
+                    <Input id="dashboardagencypag-guidepricelabel" type="number" min="0" value={guideForm.price} onChange={e => setGuideForm(f => ({ ...f, price: e.target.value }))} placeholder={t("guide_price_placeholder")} />
                   </div>
                 </div>
                 <div className="flex gap-3 pt-2">
-                  <Button className="flex-1 bg-[#EA580C] hover:bg-[#C2410C]" onClick={async () => {
+                  <Button className="flex-1 bg-brand hover:bg-brand-dark" onClick={async () => {
                     if (!guideForm.name || !guideForm.specialty) {
                       toast.error(t("fill_all_fields_error"));
                       return;
@@ -1719,13 +1807,13 @@ export default function AgencyDashboard() {
               </div>
               <div className="space-y-3">
                 <div>
-                  <Label>{t("modal_offer_name_label")}</Label>
-                  <Input value={offerForm.name} onChange={e => setOfferForm(f => ({ ...f, name: e.target.value }))} placeholder={t("modal_offer_name_placeholder")} />
+                  <Label htmlFor="dashboardagencypag-modaloffernamelabel">{t("modal_offer_name_label")}</Label>
+                  <Input id="dashboardagencypag-modaloffernamelabel" value={offerForm.name} onChange={e => setOfferForm(f => ({ ...f, name: e.target.value }))} placeholder={t("modal_offer_name_placeholder")} />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <Label>{t("modal_offer_category_label")}</Label>
-                    <select
+                    <Label htmlFor="dashboardagencypag-modaloffercategorylabel">{t("modal_offer_category_label")}</Label>
+                    <select id="dashboardagencypag-modaloffercategorylabel"
                       className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                       value={offerForm.category} onChange={e => setOfferForm(f => ({ ...f, category: e.target.value }))}
                     >
@@ -1736,50 +1824,50 @@ export default function AgencyDashboard() {
                     </select>
                   </div>
                   <div>
-                    <Label>{t("modal_offer_duration_label")}</Label>
-                    <Input value={offerForm.duration} onChange={e => setOfferForm(f => ({ ...f, duration: e.target.value }))} placeholder={t("modal_offer_duration_placeholder")} />
+                    <Label htmlFor="dashboardagencypag-modalofferdurationlabel">{t("modal_offer_duration_label")}</Label>
+                    <Input id="dashboardagencypag-modalofferdurationlabel" value={offerForm.duration} onChange={e => setOfferForm(f => ({ ...f, duration: e.target.value }))} placeholder={t("modal_offer_duration_placeholder")} />
                   </div>
                 </div>
                 <div>
-                  <Label>{t("modal_offer_city_label")}</Label>
-                  <Input value={offerForm.city} onChange={e => setOfferForm(f => ({ ...f, city: e.target.value }))} placeholder={t("modal_offer_city_placeholder")} />
+                  <Label htmlFor="dashboardagencypag-modaloffercitylabel">{t("modal_offer_city_label")}</Label>
+                  <Input id="dashboardagencypag-modaloffercitylabel" value={offerForm.city} onChange={e => setOfferForm(f => ({ ...f, city: e.target.value }))} placeholder={t("modal_offer_city_placeholder")} />
                 </div>
 
                 {/* Sélection des partenaires et calcul automatique du prix */}
                 <div className="pt-3 border-t space-y-3">
-                  <h4 className="font-bold text-foreground flex items-center gap-2"><Handshake size={16} className="text-[#EA580C]" /> {t("offer_partners_heading")}</h4>
+                  <h4 className="font-bold text-foreground flex items-center gap-2"><Handshake size={16} className="text-brand" /> {t("offer_partners_heading")}</h4>
                   <p className="text-xs text-muted-foreground">{t("selected_only_hint")}</p>
                   <div className="grid gap-2">
                     <button type="button" onClick={() => chooseFor("hotelier")} className="flex items-center justify-between gap-3 rounded-lg border border-orange-200 bg-orange-50/60 px-3 py-2.5 text-left text-sm hover:bg-orange-50">
                       <span className="font-semibold text-foreground">{t("choose_hotelier_link")}</span>
-                      <span className="flex shrink-0 items-center gap-2 text-xs font-semibold text-[#EA580C]">
-                        {offerForm.hotelPartnerIds.length > 0 && <span className="rounded-full bg-[#EA580C] px-1.5 py-0.5 text-[10px] font-bold text-white">{offerForm.hotelPartnerIds.length}</span>}
+                      <span className="flex shrink-0 items-center gap-2 text-xs font-semibold text-brand">
+                        {offerForm.hotelPartnerIds.length > 0 && <span className="rounded-full bg-brand px-1.5 py-0.5 text-[10px] font-bold text-white">{offerForm.hotelPartnerIds.length}</span>}
                         <ExternalLink size={14} />
                       </span>
                     </button>
                     <button type="button" onClick={() => chooseFor("transport")} className="flex items-center justify-between gap-3 rounded-lg border border-orange-200 bg-orange-50/60 px-3 py-2.5 text-left text-sm hover:bg-orange-50">
                       <span className="font-semibold text-foreground">{t("choose_transport_link")}</span>
-                      <span className="flex shrink-0 items-center gap-2 text-xs font-semibold text-[#EA580C]">
-                        {offerForm.transportPartnerIds.length > 0 && <span className="rounded-full bg-[#EA580C] px-1.5 py-0.5 text-[10px] font-bold text-white">{offerForm.transportPartnerIds.length}</span>}
+                      <span className="flex shrink-0 items-center gap-2 text-xs font-semibold text-brand">
+                        {offerForm.transportPartnerIds.length > 0 && <span className="rounded-full bg-brand px-1.5 py-0.5 text-[10px] font-bold text-white">{offerForm.transportPartnerIds.length}</span>}
                         <ExternalLink size={14} />
                       </span>
                     </button>
                     <button type="button" onClick={() => chooseFor("guide")} className="flex items-center justify-between gap-3 rounded-lg border border-orange-200 bg-orange-50/60 px-3 py-2.5 text-left text-sm hover:bg-orange-50">
                       <span className="font-semibold text-foreground">{t("choose_guide_link")}</span>
-                      <span className="flex shrink-0 items-center gap-2 text-xs font-semibold text-[#EA580C]">
-                        {offerForm.guideIds.length > 0 && <span className="rounded-full bg-[#EA580C] px-1.5 py-0.5 text-[10px] font-bold text-white">{offerForm.guideIds.length}</span>}
+                      <span className="flex shrink-0 items-center gap-2 text-xs font-semibold text-brand">
+                        {offerForm.guideIds.length > 0 && <span className="rounded-full bg-brand px-1.5 py-0.5 text-[10px] font-bold text-white">{offerForm.guideIds.length}</span>}
                         <ExternalLink size={14} />
                       </span>
                     </button>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <Label>{t("modal_offer_places_label")}</Label>
-                      <Input type="number" min="1" value={offerForm.places} onChange={e => setOfferForm(f => ({ ...f, places: e.target.value }))} />
+                      <Label htmlFor="dashboardagencypag-modalofferplaceslabel">{t("modal_offer_places_label")}</Label>
+                      <Input id="dashboardagencypag-modalofferplaceslabel" type="number" min="1" value={offerForm.places} onChange={e => setOfferForm(f => ({ ...f, places: e.target.value }))} />
                     </div>
                     <div>
-                      <Label>{t("modal_offer_margin_label")}</Label>
-                      <Input type="number" min="0" value={offerForm.agencyMargin} onChange={e => setOfferForm(f => ({ ...f, agencyMargin: e.target.value }))} />
+                      <Label htmlFor="dashboardagencypag-modaloffermarginlabel">{t("modal_offer_margin_label")}</Label>
+                      <Input id="dashboardagencypag-modaloffermarginlabel" type="number" min="0" value={offerForm.agencyMargin} onChange={e => setOfferForm(f => ({ ...f, agencyMargin: e.target.value }))} />
                     </div>
                   </div>
                   <div className="rounded-lg bg-orange-50 p-3 space-y-1 text-sm">
@@ -1799,7 +1887,7 @@ export default function AgencyDashboard() {
                       <span>{t("breakdown_margin")}</span>
                       <span className="font-semibold whitespace-nowrap">+{agencyMargin.toLocaleString()} {t("fcfa")}</span>
                     </div>
-                    <div className="flex justify-between gap-2 border-t border-orange-200 pt-1 font-bold text-[#EA580C]">
+                    <div className="flex justify-between gap-2 border-t border-orange-200 pt-1 font-bold text-brand">
                       <span>{t("breakdown_total")}</span>
                       <span className="whitespace-nowrap">{priceBreakdown.total.toLocaleString()} {t("fcfa")}</span>
                     </div>
@@ -1807,32 +1895,76 @@ export default function AgencyDashboard() {
                   </div>
                 </div>
                 <div>
-                  <Label>{t("modal_offer_desc_label")}</Label>
-                  <Textarea rows={3} value={offerForm.desc} onChange={e => setOfferForm(f => ({ ...f, desc: e.target.value }))} placeholder={t("modal_offer_desc_placeholder")} />
+                  <Label htmlFor="dashboardagencypag-modalofferdesclabel">{t("modal_offer_desc_label")}</Label>
+                  <Textarea id="dashboardagencypag-modalofferdesclabel" rows={3} value={offerForm.desc} onChange={e => setOfferForm(f => ({ ...f, desc: e.target.value }))} placeholder={t("modal_offer_desc_placeholder")} />
                 </div>
                 <div>
-                  <Label>{t("modal_offer_image_label")}</Label>
-                  <Input type="file" accept="image/*" disabled={uploading} onChange={async e => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
+                  <Label htmlFor="dashboardagencypag-modalofferimagelabel">{t("modal_offer_image_label")}</Label>
+                  <Input id="dashboardagencypag-modalofferimagelabel" type="file" accept="image/*" multiple disabled={uploading} onChange={async e => {
+                    const files = Array.from(e.target.files ?? []);
+                    if (!files.length) return;
                     setUploading(true);
-                    const fd = new FormData();
-                    fd.append("file", file);
-                    fd.append("agency", authUser?.companyName ?? "agence");
                     try {
-                      const res = await fetch("/api/upload", { method: "POST", body: fd });
-                      const data = await res.json();
-                      if (data.url) setOfferForm(f => ({ ...f, image: data.url }));
-                    } catch { toast.error(t("modal_offer_upload_failed")); }
+                      const urls: string[] = [];
+                      for (const file of files) {
+                        const fd = new FormData();
+                        fd.append("file", file);
+                        fd.append("agency", authUser?.companyName ?? "agence");
+                        const res = await fetch("/api/upload", { method: "POST", body: fd });
+                        if (!res.ok) throw new Error("upload failed");
+                        const data = await res.json();
+                        if (data.url) urls.push(data.url);
+                      }
+                      if (urls.length) {
+                        setOfferForm(f => {
+                          const images = [...f.images, ...urls];
+                          return { ...f, images, image: images[0] ?? f.image };
+                        });
+                      } else {
+                        toast.error(t("modal_offer_upload_failed"));
+                      }
+                    } catch {
+                      toast.error(t("modal_offer_upload_failed"));
+                    }
                     setUploading(false);
+                    e.target.value = "";
                   }} />
+                  <p className="text-xs text-muted-foreground mt-1">Vous pouvez sélectionner plusieurs images.</p>
                   {uploading && <p className="text-xs text-muted-foreground mt-1">{t("modal_offer_uploading")}</p>}
-                  {offerForm.image && !uploading && (
-                    <img src={offerForm.image} alt="Aperçu" className="mt-2 h-24 w-full object-cover rounded-md border" />
-                  )}
+                  <div className="flex flex-wrap gap-2 mt-2">
+                    {offerForm.images.map((url, index) => (
+                      <div key={`${url}-${index}`} className="relative h-24 w-32">
+                        <DtImage src={url} alt={`Image ${index + 1}`} className="h-full w-full object-cover rounded-md border" />
+                        <button
+                          type="button"
+                          aria-label="Supprimer l'image"
+                          className="absolute -right-1.5 -top-1.5 rounded-full bg-background p-1 shadow border"
+                          onClick={() => setOfferForm(f => {
+                            const images = f.images.filter((_, i) => i !== index);
+                            return { ...f, images, image: images[0] ?? "" };
+                          })}
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    ))}
+                    {offerForm.images.length === 0 && offerForm.image && (
+                      <div className="relative h-24 w-32">
+                        <DtImage src={offerForm.image} alt="Aperçu" className="h-full w-full object-cover rounded-md border" />
+                        <button
+                          type="button"
+                          aria-label="Supprimer l'image"
+                          className="absolute -right-1.5 -top-1.5 rounded-full bg-background p-1 shadow border"
+                          onClick={() => setOfferForm(f => ({ ...f, image: "", images: [] }))}
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
                 <div className="flex gap-3 pt-2">
-                  <Button className="flex-1 bg-[#EA580C] hover:bg-[#C2410C]" onClick={handleCreateOffer}>{editingOfferId ? t("modal_offer_save_btn") : t("modal_offer_publish_btn")}</Button>
+                  <Button className="flex-1 bg-brand hover:bg-brand-dark" onClick={handleCreateOffer}>{editingOfferId ? t("modal_offer_save_btn") : t("modal_offer_publish_btn")}</Button>
                   <Button variant="outline" onClick={() => setShowOfferModal(false)}>{t("modal_offer_cancel_btn")}</Button>
                 </div>
               </div>
@@ -1860,7 +1992,7 @@ export default function AgencyDashboard() {
                   <div className="overflow-hidden rounded-xl border bg-background shadow-sm">
                     <div className="flex items-start justify-between gap-3 border-b bg-orange-50/60 px-5 py-4">
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#EA580C]">
+                        <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-brand">
                           <FileText size={14} /> {t("clauses_recap_title")}
                         </div>
                         <h4 className="mt-1 truncate text-lg font-bold text-foreground">{partnerForm.name}</h4>
@@ -1880,7 +2012,7 @@ export default function AgencyDashboard() {
 
                     <div className="space-y-5 px-5 py-4">
                       <section>
-                        <h5 className="mb-2 text-xs font-bold uppercase tracking-wide text-[#EA580C]">{t("clauses_recap_partner_section")}</h5>
+                        <h5 className="mb-2 text-xs font-bold uppercase tracking-wide text-brand">{t("clauses_recap_partner_section")}</h5>
                         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
                           <div>
                             <dt className="text-xs text-muted-foreground">{t("partner_type_label")}</dt>
@@ -1906,7 +2038,7 @@ export default function AgencyDashboard() {
                       </section>
 
                       <section className="border-t pt-4">
-                        <h5 className="mb-2 text-xs font-bold uppercase tracking-wide text-[#EA580C]">{t("clauses_recap_contract_section")}</h5>
+                        <h5 className="mb-2 text-xs font-bold uppercase tracking-wide text-brand">{t("clauses_recap_contract_section")}</h5>
                         <dl className="grid grid-cols-3 gap-3 text-sm">
                           <div>
                             <dt className="text-xs text-muted-foreground">{t("contract_commission_label")}</dt>
@@ -1928,7 +2060,7 @@ export default function AgencyDashboard() {
                       </section>
 
                       <section className="border-t pt-4">
-                        <h5 className="mb-2 text-xs font-bold uppercase tracking-wide text-[#EA580C]">{t("clauses_recap_pricing_section")}</h5>
+                        <h5 className="mb-2 text-xs font-bold uppercase tracking-wide text-brand">{t("clauses_recap_pricing_section")}</h5>
                         <dl className="grid grid-cols-2 gap-3 text-sm">
                           {partnerForm.type === "hotelier" ? (
                             <>
@@ -1957,7 +2089,7 @@ export default function AgencyDashboard() {
                       </section>
 
                       <section className="border-t pt-4">
-                        <h5 className="mb-2 text-xs font-bold uppercase tracking-wide text-[#EA580C]">{t("contract_notes_label")}</h5>
+                        <h5 className="mb-2 text-xs font-bold uppercase tracking-wide text-brand">{t("contract_notes_label")}</h5>
                         <p className="whitespace-pre-wrap rounded-md bg-muted/40 px-3 py-2 text-sm leading-relaxed text-foreground">
                           {partnerForm.notes || t("clauses_recap_no_notes")}
                         </p>
@@ -1965,12 +2097,12 @@ export default function AgencyDashboard() {
                     </div>
                   </div>
 
-                  <Button className="w-full bg-[#EA580C] hover:bg-[#C2410C]" onClick={() => setShowPartnerModal(false)}>{t("modal_close")}</Button>
+                  <Button className="w-full bg-brand hover:bg-brand-dark" onClick={() => setShowPartnerModal(false)}>{t("modal_close")}</Button>
                 </div>
               ) : (
                 <div className="space-y-3">
                   <div>
-                    <Label>{t("partner_name_label")}</Label>
+                    <Label htmlFor="dashboardagencypag-partnernamelabel">{t("partner_name_label")}</Label>
                     <button
                       type="button"
                       onClick={() => setShowPartnerPicker(v => !v)}
@@ -2017,7 +2149,7 @@ export default function AgencyDashboard() {
                               onClick={() => setPartnerPickerType(tab.key)}
                               className={`rounded-full px-2.5 py-1 text-xs font-semibold transition-colors ${
                                 partnerPickerType === tab.key
-                                  ? "bg-[#EA580C] text-white"
+                                  ? "bg-brand text-white"
                                   : "bg-muted/60 text-muted-foreground hover:bg-accent hover:text-foreground"
                               }`}
                             >
@@ -2041,9 +2173,9 @@ export default function AgencyDashboard() {
                                 className={`flex w-full items-center gap-3 rounded-md px-2 py-2 text-left hover:bg-accent ${isSelected ? "bg-accent" : ""}`}
                               >
                                 {u.avatar ? (
-                                  <img src={u.avatar} alt={displayName} className="h-9 w-9 shrink-0 rounded-full object-cover" />
+                                  <DtImage src={u.avatar} alt={displayName} className="h-9 w-9 shrink-0 rounded-full object-cover" />
                                 ) : (
-                                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#EA580C]/10 text-xs font-bold text-[#EA580C]">
+                                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand/10 text-xs font-bold text-brand">
                                     {(u.firstName[0] ?? "") + (u.lastName[0] ?? "")}
                                   </div>
                                 )}
@@ -2055,7 +2187,7 @@ export default function AgencyDashboard() {
                                     {u.email ? ` · ${u.email}` : ""}
                                   </span>
                                 </span>
-                                {isSelected && <Check size={15} className="shrink-0 text-[#EA580C]" />}
+                                {isSelected && <Check size={15} className="shrink-0 text-brand" />}
                               </button>
                             );
                           })}
@@ -2066,7 +2198,7 @@ export default function AgencyDashboard() {
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <Label>{t("partner_type_label")}</Label>
-                      <select
+                      <select id="dashboardagencypag-partnernamelabel"
                         className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                         value={partnerForm.type}
                         onChange={e => setPartnerForm(f => ({ ...f, type: e.target.value as PartnerType }))}
@@ -2076,28 +2208,28 @@ export default function AgencyDashboard() {
                       </select>
                     </div>
                     <div>
-                      <Label>{t("city_label")}</Label>
-                      <Input value={partnerForm.city} onChange={e => setPartnerForm(f => ({ ...f, city: e.target.value }))} placeholder={t("partner_city_placeholder")} />
+                      <Label htmlFor="dashboardagencypag-citylabel-2">{t("city_label")}</Label>
+                      <Input id="dashboardagencypag-citylabel-2" value={partnerForm.city} onChange={e => setPartnerForm(f => ({ ...f, city: e.target.value }))} placeholder={t("partner_city_placeholder")} />
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <Label>{t("partner_contact_label")}</Label>
-                      <Input value={partnerForm.contact} onChange={e => setPartnerForm(f => ({ ...f, contact: e.target.value }))} placeholder={t("partner_contact_placeholder")} />
+                      <Label htmlFor="dashboardagencypag-partnercontactlabel">{t("partner_contact_label")}</Label>
+                      <Input id="dashboardagencypag-partnercontactlabel" value={partnerForm.contact} onChange={e => setPartnerForm(f => ({ ...f, contact: e.target.value }))} placeholder={t("partner_contact_placeholder")} />
                     </div>
                     <div>
-                      <Label>{t("phone_label")}</Label>
-                      <Input value={partnerForm.phone} onChange={e => setPartnerForm(f => ({ ...f, phone: e.target.value }))} placeholder={t("partner_phone_placeholder")} />
+                      <Label htmlFor="dashboardagencypag-phonelabel-2">{t("phone_label")}</Label>
+                      <Input id="dashboardagencypag-phonelabel-2" value={partnerForm.phone} onChange={e => setPartnerForm(f => ({ ...f, phone: e.target.value }))} placeholder={t("partner_phone_placeholder")} />
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <Label>{t("email_label_pro")}</Label>
-                      <Input type="email" value={partnerForm.email} onChange={e => setPartnerForm(f => ({ ...f, email: e.target.value }))} placeholder={t("partner_email_placeholder")} />
+                      <Label htmlFor="dashboardagencypag-emaillabelpro-2">{t("email_label_pro")}</Label>
+                      <Input id="dashboardagencypag-emaillabelpro-2" type="email" value={partnerForm.email} onChange={e => setPartnerForm(f => ({ ...f, email: e.target.value }))} placeholder={t("partner_email_placeholder")} />
                     </div>
                     <div>
-                      <Label>{t("partner_status_label")}</Label>
-                      <select
+                      <Label htmlFor="dashboardagencypag-partnerstatuslabel">{t("partner_status_label")}</Label>
+                      <select id="dashboardagencypag-partnerstatuslabel"
                         className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                         value={partnerForm.status}
                         onChange={e => setPartnerForm(f => ({ ...f, status: e.target.value as PartnerStatus }))}
@@ -2110,56 +2242,56 @@ export default function AgencyDashboard() {
                   </div>
 
                   <div className="pt-2 border-t">
-                    <h4 className="font-bold text-foreground mb-2 flex items-center gap-2"><FileText size={16} className="text-[#EA580C]" /> {t("contract_clauses_heading")}</h4>
+                    <h4 className="font-bold text-foreground mb-2 flex items-center gap-2"><FileText size={16} className="text-brand" /> {t("contract_clauses_heading")}</h4>
                     <div className="grid grid-cols-3 gap-3">
                       <div>
-                        <Label>{t("contract_commission_label")}</Label>
-                        <Input type="number" min="0" max="100" value={partnerForm.commissionRate} onChange={e => setPartnerForm(f => ({ ...f, commissionRate: e.target.value }))} placeholder="10" />
+                        <Label htmlFor="dashboardagencypag-contractcommissionlabel">{t("contract_commission_label")}</Label>
+                        <Input id="dashboardagencypag-contractcommissionlabel" type="number" min="0" max="100" value={partnerForm.commissionRate} onChange={e => setPartnerForm(f => ({ ...f, commissionRate: e.target.value }))} placeholder="10" />
                       </div>
                       <div>
-                        <Label>{t("contract_payment_delay_label")}</Label>
-                        <Input type="number" min="0" value={partnerForm.paymentDelay} onChange={e => setPartnerForm(f => ({ ...f, paymentDelay: e.target.value }))} placeholder="15" />
+                        <Label htmlFor="dashboardagencypag-contractpaymentdelaylabel">{t("contract_payment_delay_label")}</Label>
+                        <Input id="dashboardagencypag-contractpaymentdelaylabel" type="number" min="0" value={partnerForm.paymentDelay} onChange={e => setPartnerForm(f => ({ ...f, paymentDelay: e.target.value }))} placeholder="15" />
                       </div>
                       <div>
-                        <Label>{t("contract_duration_label")}</Label>
-                        <Input type="number" min="0" value={partnerForm.durationMonths} onChange={e => setPartnerForm(f => ({ ...f, durationMonths: e.target.value }))} placeholder="12" />
+                        <Label htmlFor="dashboardagencypag-contractdurationlabel">{t("contract_duration_label")}</Label>
+                        <Input id="dashboardagencypag-contractdurationlabel" type="number" min="0" value={partnerForm.durationMonths} onChange={e => setPartnerForm(f => ({ ...f, durationMonths: e.target.value }))} placeholder="12" />
                       </div>
                     </div>
                     {partnerForm.type === "hotelier" ? (
                       <div className="grid grid-cols-2 gap-3 mt-3">
                         <div>
-                          <Label>{t("partner_room_price_label")}</Label>
-                          <Input type="number" min="0" value={partnerForm.roomPrice} onChange={e => setPartnerForm(f => ({ ...f, roomPrice: e.target.value }))} placeholder="55000" />
+                          <Label htmlFor="dashboardagencypag-partnerroompricelabel">{t("partner_room_price_label")}</Label>
+                          <Input id="dashboardagencypag-partnerroompricelabel" type="number" min="0" value={partnerForm.roomPrice} onChange={e => setPartnerForm(f => ({ ...f, roomPrice: e.target.value }))} placeholder="55000" />
                         </div>
                         <div>
-                          <Label>{t("partner_room_type_label")}</Label>
-                          <Input value={partnerForm.roomType} onChange={e => setPartnerForm(f => ({ ...f, roomType: e.target.value }))} placeholder={t("partner_room_type_placeholder")} />
+                          <Label htmlFor="dashboardagencypag-partnerroomtypelabel">{t("partner_room_type_label")}</Label>
+                          <Input id="dashboardagencypag-partnerroomtypelabel" value={partnerForm.roomType} onChange={e => setPartnerForm(f => ({ ...f, roomType: e.target.value }))} placeholder={t("partner_room_type_placeholder")} />
                         </div>
                       </div>
                     ) : (
                       <div className="grid grid-cols-2 gap-3 mt-3">
                         <div>
-                          <Label>{t("partner_trip_price_label")}</Label>
-                          <Input type="number" min="0" value={partnerForm.tripPrice} onChange={e => setPartnerForm(f => ({ ...f, tripPrice: e.target.value }))} placeholder="5000" />
+                          <Label htmlFor="dashboardagencypag-partnertrippricelabel">{t("partner_trip_price_label")}</Label>
+                          <Input id="dashboardagencypag-partnertrippricelabel" type="number" min="0" value={partnerForm.tripPrice} onChange={e => setPartnerForm(f => ({ ...f, tripPrice: e.target.value }))} placeholder="5000" />
                         </div>
                         <div>
-                          <Label>{t("partner_trip_label_label")}</Label>
-                          <Input value={partnerForm.tripLabel} onChange={e => setPartnerForm(f => ({ ...f, tripLabel: e.target.value }))} placeholder={t("partner_trip_label_placeholder")} />
+                          <Label htmlFor="dashboardagencypag-partnertriplabellabel">{t("partner_trip_label_label")}</Label>
+                          <Input id="dashboardagencypag-partnertriplabellabel" value={partnerForm.tripLabel} onChange={e => setPartnerForm(f => ({ ...f, tripLabel: e.target.value }))} placeholder={t("partner_trip_label_placeholder")} />
                         </div>
                       </div>
                     )}
                     <div className="mt-3">
-                      <Label>{t("contract_start_date_label")}</Label>
-                      <Input type="date" value={partnerForm.startDate} onChange={e => setPartnerForm(f => ({ ...f, startDate: e.target.value }))} />
+                      <Label htmlFor="dashboardagencypag-contractstartdatelabel">{t("contract_start_date_label")}</Label>
+                      <Input id="dashboardagencypag-contractstartdatelabel" type="date" value={partnerForm.startDate} onChange={e => setPartnerForm(f => ({ ...f, startDate: e.target.value }))} />
                     </div>
                     <div className="mt-3">
-                      <Label>{t("contract_notes_label")}</Label>
-                      <Textarea rows={3} value={partnerForm.notes} onChange={e => setPartnerForm(f => ({ ...f, notes: e.target.value }))} placeholder={t("contract_notes_placeholder")} />
+                      <Label htmlFor="dashboardagencypag-contractnoteslabel">{t("contract_notes_label")}</Label>
+                      <Textarea id="dashboardagencypag-contractnoteslabel" rows={3} value={partnerForm.notes} onChange={e => setPartnerForm(f => ({ ...f, notes: e.target.value }))} placeholder={t("contract_notes_placeholder")} />
                     </div>
                   </div>
 
                   <div className="flex gap-3 pt-2">
-                    <Button className="flex-1 bg-[#EA580C] hover:bg-[#C2410C]" onClick={handleSavePartner}>{t("save_btn")}</Button>
+                    <Button className="flex-1 bg-brand hover:bg-brand-dark" onClick={handleSavePartner}>{t("save_btn")}</Button>
                     <Button variant="outline" onClick={() => setShowPartnerModal(false)}>{t("cancel_btn")}</Button>
                   </div>
                 </div>

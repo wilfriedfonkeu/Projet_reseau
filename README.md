@@ -18,7 +18,7 @@ Le besoin de départ est de centraliser sur une seule plateforme :
 - la **géolocalisation** des services ;
 - une interface **française et anglaise**.
 
-**État actuel :** le projet est un **prototype fonctionnel côté interface**. L'authentification, les données et la persistance sont simulées côté navigateur et dans des fichiers JSON. Le backend définitif (base de données, sécurité serveur, paiements, emails) reste à construire.
+**État actuel :** le projet est un **prototype fonctionnel**. Les lots A → D ont mis en place une **vraie authentification serveur** (cookie de session `httpOnly` signé HMAC-SHA256, mots de passe hachés avec `scrypt` + sel dans `data/users.json`), des **gardes API**, une **validation Zod centralisée**, des **écritures JSON verrouillées et atomiques**, ainsi qu'une couche SEO/design system. Les données métier restent persistées dans des fichiers JSON : il n'y a pas encore de base de données, de paiement réel ni d'envoi d'e-mails. Le lot E a ensuite centralisé les clés de stockage, le thème et l'encodage des URL d'assets, nettoyé les imports/états morts et rendu `npm run lint` / `npm run build` verts. Le backend définitif (PostgreSQL, paiements, e-mails) reste à construire.
 
 ---
 
@@ -27,28 +27,33 @@ Le besoin de départ est de centraliser sur une seule plateforme :
 ### 2.1 Implémenté
 
 - Interface publique : accueil, recherche, fiches offres, fiches hôtels, tarifs.
-- Authentification simulée avec six rôles.
-- Six tableaux de bord, un par acteur métier.
+- Authentification **côté serveur** avec six rôles : connexion par mot de passe, connexion démo rapide (comptes non-admin), inscription, profil, déconnexion.
+- Comptes de démonstration : les mots de passe ne sont définis **que dans le serveur** (`src/lib/server/auth.ts`) ; aucun mot de passe ni hash n'est présent dans le bundle navigateur ou dans `localStorage`.
+- Compte **admin** : non proposé à l'inscription, exclu de la connexion démo ; sa connexion exige son mot de passe.
+- Six tableaux de bord, un par acteur métier, protégés par garde client + rôle.
 - Catalogue d'offres, de circuits, de destinations, de guides et d'hôtels.
 - Moteur de recherche avec filtres (destination, budget, type, catégorie).
-- Tunnel de réservation en 5 étapes avec calcul de prix en temps réel.
-- Carte interactive avec Leaflet (`DtMap`), géolocalisation à prévoir avec Navigoo.
+- Tunnel de réservation en 5 étapes avec calcul de prix en temps réel (côté client).
+- Carte interactive avec Leaflet (`DtMap`, fichiers Leaflet servis localement), géolocalisation à prévoir avec Navigoo.
 - Messagerie, avis, factures simulées, portefeuille simulé.
-- CRUD d'offres et de guides pour les agences.
-- CRUD de trajets pour les transporteurs.
-- Administration : modération des offres, partenaires, finances, notifications.
-- Bilinguisme **Français / Anglais**.
-- Mode clair / sombre.
+- CRUD d'offres, de guides et de partenaires pour les agences, avec contrôle de propriété côté serveur.
+- CRUD de trajets et de véhicules pour les transporteurs, avec contrôle de propriété côté serveur.
+- Administration : modération des offres, partenaires, plans d'abonnement, finances, notifications, suspension de comptes.
+- Bilinguisme **Français / Anglais** et thème **clair / sombre** (préférences centralisées).
+- Design system : tokens `--brand-*`, composants Radix UI + Tailwind CSS 4, `DtImage` basé sur `next/image`.
+- SEO : metadata par page, `sitemap.xml`, `robots.txt`, URL publique configurable.
+- En-têtes de sécurité HTTP (`X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy`).
 
 ### 2.2 Prévu mais non implémenté
 
 - Base de données PostgreSQL et ORM.
-- Vraie authentification serveur avec mots de passe hachés.
-- Contrôle des accès côté serveur.
+- Sessions serveur avec révocation/rotation et stockage des comptes en base.
+- Vraie vérification de paiement avant activation d'un plan d'abonnement.
 - Paiement Mobile Money (Orange Money, MTN MoMo).
-- Envoi d'emails de confirmation et de réinitialisation.
-- Stockage de fichiers en ligne (objets / CDN).
+- Envoi d'e-mails de confirmation et de réinitialisation.
+- Stockage de fichiers en ligne (objets / CDN) à la place de `public/`.
 - Intégration de Navigoo pour la découverte cartographique.
+- Verrous et écritures atomiques répartis (multi-processus / serveurs) et transactions.
 - Tests automatisés, CI/CD, monitoring.
 
 ---
@@ -70,14 +75,16 @@ type UserRole =
 | Acteur | Rôle métier | Dashboard | Responsabilités actuelles |
 |---|---|---|---|
 | **Touriste** | Consommateur | `/dashboard/tourist` | Rechercher, réserver, consulter ses réservations, factures, portefeuille, points, avis, messages. |
-| **Agence touristique** | Prestataire d'offres | `/dashboard/agency` | Publier/modifier des offres, gérer ses guides, suivre revenus et clients, gérer son abonnement. |
+| **Agence touristique** | Prestataire d'offres | `/dashboard/agency` | Publier/modifier des offres, gérer ses guides et partenaires, suivre revenus et clients, gérer son abonnement. |
 | **Hôtelier** | Prestataire d'hébergement | `/dashboard/hotel` | Gérer ses chambres, tarifs, réservations, messages et profil. |
 | **Agence de voyages** | Prestataire de transport | `/dashboard/agence-voyages` | Gérer sa flotte, planifier les trajets, suivre les réservations passagers. |
 | **Guide touristique** | Prestataire de guidage | `/dashboard/guide` | Suivre ses visites, ses évaluations, sa messagerie et son profil. |
-| **Administrateur** | Superviseur | `/dashboard/admin` | Superviser la plateforme, modérer les offres, gérer partenaires et finances, créer des comptes. |
-| **Visiteur** | Non connecté | Pages publiques | Consulter le catalogue, les offres, les hôtels et les tarifs. |
+| **Administrateur** | Superviseur | `/dashboard/admin` | Superviser la plateforme, modérer les offres, gérer partenaires, plans, finances et statuts de comptes. |
+| **Visiteur** | Non connecté | Pages publiques | Consulter le catalogue, les offres, les fiches hôtels et les tarifs. |
 
 ### Comptes de démonstration
+
+Les identifiants ci-dessous sont des **données de démonstration** ; les mots de passe sont conservés **uniquement côté serveur** dans `src/lib/server/auth.ts` et hachés à la première initialisation de `data/users.json`.
 
 | Email | Mot de passe | Rôle |
 |---|---|---|
@@ -88,19 +95,22 @@ type UserRole =
 | `transcam@njangui.cm` | `password123` | Agence de voyages |
 | `admin@njangui.cm` | `admin123` | Administrateur |
 
+D'autres comptes de démonstration (touristes, guides, agences, hôteliers, transporteurs) sont définis dans `DEMO_ACCOUNTS`. La connexion rapide `/api/auth/demo-login` accepte uniquement les comptes non privilégiés : **le compte admin doit saisir son mot de passe** via `/api/auth/login`. Le rôle `admin` est absent de `REGISTERABLE_ROLES` et ignoré si un client tente de le passer en paramètre d'inscription.
+
 ---
 
 ## 4. Fonctionnalités actuellement disponibles
 
 ### 4.1 Espace public
 
-- Page d'accueil avec présentation de la plateforme, chiffres clés, agences partenaires, packs, circuits, destinations et avis.
+- Page d'accueil avec présentation de la plateforme, chiffres clés, agences partenaires, packs, circuits et avis.
 - Formulaire de recherche rapide : destination, budget maximum, type d'offre.
 - Page `/search` avec filtres et résultats.
 - Fiche détaillée d'une offre : images, description, guides, hôtel, transport, avis.
-- Fiche détaillée d'un hôtel.
+- Fiches détaillées des hôtels sur des pages dédiées `/hotel/[id]`.
 - Page `/pricing` présentant les abonnements.
-- Page `/auth` : connexion et inscription avec choix du rôle.
+- Page `/auth` : connexion (mot de passe ou accès démo), inscription avec choix du rôle parmi les rôles autorisés.
+- `/home` redirige vers la page d'accueil unique `/` (ancien `public/landing.html` retiré).
 
 ### 4.2 Espace touriste
 
@@ -113,16 +123,17 @@ Sections du dashboard :
 - **Portefeuille** : solde simulé, historique des dépôts, dépôt par carte, Orange Money ou Mobile Money.
 - **Points** : points de fidélité par agence.
 - **Avis** : avis publiés et voyages à noter.
-- **Messages** : messagerie.
-- **Profil** : modification des informations personnelles.
+- **Messages** : messagerie (modale de sélection des contacts en Radix Dialog).
+- **Profil** : modification des informations personnelles via `/api/auth/profile`.
 
 ### 4.3 Espace agence touristique
 
 - Vue d'ensemble avec indicateurs.
 - **Publications** : création, modification, suppression et masquage d'offres.
 - **Guides** : ajout, modification et suppression de guides, pièces d'identité, coordonnées bancaires.
+- **Partenaires** : hôtels et transporteurs rattachés à l'agence.
 - **Revenus** et **clients**.
-- **Abonnement** : choix du plan (mensuel, semestriel, annuel).
+- **Abonnement** : choix du plan (mensuel, semestriel, annuel) parmi les plans publiés.
 - **Messages** et **profil**.
 
 ### 4.4 Espace hôtelier
@@ -151,20 +162,24 @@ Sections du dashboard :
 ### 4.7 Espace administrateur
 
 - Vue d'ensemble avec statistiques et graphiques.
-- **Offres** : masquage, restauration, suppression simulée.
+- **Offres** : masquage, restauration, suppression.
 - **Partenaires** : activation / désactivation.
+- **Plans d'abonnement** : création, modification, suppression, publication.
+- **Comptes** : suspension / réactivation d'un compte non-admin (interdiction de se suspendre soi-même).
 - **Finances** : revenus, commissions, montants à verser.
 - **Création manuelle de compte**.
 - **Notifications**, **messages** et **paramètres** (thème, langue).
 
 ### 4.8 Fonctionnalités transverses
 
-- Bilinguisme Français / Anglais via `src/lib/lang.tsx`.
-- Thème clair / sombre.
+- Bilinguisme Français / Anglais via `src/lib/lang.tsx` (`LangProvider`).
+- Thème clair / sombre via `src/lib/theme.tsx` (`ThemeProvider`, script anti-flash dans le layout racine).
+- Clés de stockage centralisées dans `src/lib/storage-keys.ts` (`STORAGE_KEYS`).
 - Notifications « toast » avec Sonner.
-- Composants UI réutilisables (Radix UI + Tailwind CSS).
-- Formulaires avec React Hook Form et validation Zod côté client.
+- Composants UI réutilisables (`src/components/ui/`) : Radix UI + Tailwind CSS 4, modales Radix, `DtImage` basé sur `next/image`.
+- Formulaires avec React Hook Form et validation Zod côté client ; validation Zod serveur pour toutes les écritures API.
 - Graphiques avec Recharts.
+- SEO : metadata globale et par page, canonical, Open Graph / Twitter, `sitemap.xml`, `robots.txt`.
 
 ---
 
@@ -174,69 +189,92 @@ Sections du dashboard :
 
 | Couche | Technologie |
 |---|---|
-| Framework | Next.js 16.2.7 (App Router) |
+| Framework | Next.js 16.2.7 (App Router, Node runtime pour les routes API) |
 | Langage | TypeScript strict |
 | UI | React 19.2.4, Tailwind CSS 4, Radix UI |
-| Cartographie | Leaflet 1.9.4, react-leaflet 5 |
-| Formulaires | React Hook Form, Zod |
+| Cartographie | Leaflet 1.9.4, react-leaflet 5 (assets Leaflet locaux) |
+| Formulaires | React Hook Form, Zod (client + serveur) |
 | Graphiques | Recharts |
 | Notifications | Sonner |
 | Icônes | Lucide React |
-|Dates | date-fns |
+| Dates | date-fns |
+| Persistance | Fichiers JSON dans `data/` (écritures verrouillées et atomiques) |
 | Lint | ESLint 9 |
 
 ### 5.2 Structure des dossiers
 
 ```text
 app/
-  api/                     # Routes de démonstration (fichiers JSON)
-    custom-offers/
-    guides/
-    messages/
-    reservations/
-    reviews/
-    trips/
-    upload/
-  auth/
-  dashboard/
-    admin/
-    agence-voyages/
-    agency/
-    guide/
-    hotel/
-    tourist/
-  hotel/[id]/
-  offers/[id]/
-  reservation/[offerId]/
-  search/
-  page.tsx
-  layout.tsx
+   api/
+     auth/                    # login, demo-login, register, me, logout, profile
+     admin/users/[id]/status/ # suspension / réactivation (admin)
+     custom-offers/
+     guides/
+     messages/
+     partners/
+     reservations/
+     reviews/
+     subscription-plans/
+     trips/
+     upload/
+     vehicles/
+   auth/
+   dashboard/
+     admin/
+     agence-voyages/
+     agency/
+     guide/
+     hotel/
+     tourist/
+   home/                      # redirection vers /
+   hotel/[id]/                # fiche hôtel + metadata
+   offers/[id]/               # fiche offre + metadata
+   pricing/
+   reservation/[offerId]/
+   search/
+   robots.ts
+   sitemap.ts
+   page.tsx                   # page d'accueil unique
+   layout.tsx                 # metadata globale, providers
+   globals.css                # tokens --brand-*, thème sombre
 
-data/                      # Fichiers JSON de persistance simulée
-  custom-offers.json
-  guides.json
-  messages.json
-  reservations.json
-  reviews.json
-  trips.json
+data/                        # fichiers JSON de persistance (users.json ignoré par git)
+   custom-offers.json
+   guides.json
+   messages.json
+   partners.json
+   reservations.json
+   reviews.json
+   subscription-plans.json
+   trips.json
+   vehicles.json
 
 src/
-  components/              # Composants métier et UI
-    dt-map.tsx
-    dt-messenger.tsx
-    dt-navbar.tsx
-    dt-sidebar.tsx
-  hooks/
-    use-auth.ts
-    use-offers-loader.ts
-  lib/
-    auth-context.tsx
-    auth-store.ts
-    lang.tsx
-    njangui-data.ts
-    utils.ts
+   components/               # composants métier (dt-map, dt-messenger, navbar, sidebar…)
+     theme-toggle.tsx
+     ui/                     # design system : button, badge, card, dialog, dt-image…
+   hooks/
+     use-auth.ts             # ré-export du contexte partagé
+     use-offers-loader.ts
+   lib/
+     auth-context.tsx        # session côté client + vérification /api/auth/me
+     auth-store.ts           # profils publics, rôles, redirections, appels /api/auth/*
+     assets.ts               # URL des médias encodées
+     lang.tsx                # FR / EN
+     storage-keys.ts         # STORAGE_KEYS
+     theme.tsx               # clair / sombre
+     njangui-data.ts         # données statiques de démonstration
+     messaging-contacts.ts
+     pdf-documents.ts
+     stay-dates.ts
+     utils.ts
+     server/                 # couche serveur (Node uniquement)
+       auth.ts               # hash scrypt, cookie signé, autorisations
+       scope.ts              # règles de propriété centralisées
+       store.ts              # verrous de fichiers + écritures atomiques
+       validation.ts         # schémas zod + parseJson()
 
-public/images/             # Images des sites, hôtels, guides, agences
+public/images/               # images des sites, hôtels, guides, agences, uploads locaux
 ```
 
 ### 5.3 Couches actuelles
@@ -245,28 +283,64 @@ public/images/             # Images des sites, hôtels, guides, agences
 Interface (app/ + src/components)
         │
         ├── Données statiques : src/lib/njangui-data.ts
-        ├── Session : localStorage (dt_current_user, dt_users_db)
-        └── API de démonstration : app/api/**/route.ts → data/*.json
+        ├── Session publique (cache) : dt_current_user / dt_users_db
+        │        autorité = cookie httpOnly njangui_session (serveur)
+        └── Routes API : app/api/**/route.ts
+                 ├── garde : authorize() + src/lib/server/scope.ts
+                 ├── validation : src/lib/server/validation.ts (zod)
+                 └── persistance : src/lib/server/store.ts → data/*.json
 ```
 
-**Il n'existe pas encore de couche service ni de base de données.**
+**Il n'existe toujours pas de base de données** : la couche service est assurée par `src/lib/server/*` et les route handlers Next.js.
 
 ---
 
-## 6. Données actuelles
+## 6. Sécurité / architecture serveur
 
-### 6.1 Fichiers JSON persistés
+### 6.1 Authentification
 
-| Fichier | Contenu | Route associée |
+- `src/lib/server/auth.ts` (Node runtime uniquement) gère les comptes dans `data/users.json` : `scrypt` avec sel aléatoire de 16 octets, comparaison en temps constant (`timingSafeEqual`).
+- `DEMO_PASSWORDS` est une constante **serveur** : aucun mot de passe n'est expédié au navigateur. Les réponses API ne renvoient que des profils publics (`passwordHash` et `salt` supprimés).
+- La session est un cookie `njangui_session` : `httpOnly`, `sameSite=lax`, `secure` en production, `path=/`, TTL 7 jours. Le jeton est un payload base64url (`uid`, `iat`, `exp`) signé en HMAC-SHA256 avec `AUTH_SECRET`.
+- `/api/auth/me` est la source de vérité au chargement : sans cookie valide, le cache local est effacé. Le cache `localStorage` ne contient que des profils publics.
+- Le compte admin ne peut pas être créé via l'inscription ni via la connexion démo : le mot de passe est obligatoire.
+- Aucun `middleware.ts` n'est utilisé : les gardes sont applicatifs (composants/Bootstrap client + route handlers).
+
+### 6.2 Gardes client et API
+
+- **Client** : `AuthProvider` / `useAuth()` exposent `loading`, `login`, `loginDemo`, `register`, `updateProfile`, `refresh` et `logout`. Chaque dashboard vérifie `user.role` et redirige selon `ROLE_REDIRECT`.
+- **API** : `authorize(request, roles?)` renvoie `401` si la session est absente et `403` si le rôle est insuffisant, avant toute lecture/écriture.
+- **Propriété** : `src/lib/server/scope.ts` centralise `ownsAgencyResource`, `ownsPartner`, `ownsGuide`, `ownsReservation`, `ownsReview`, `ownsTransportResource`, `ownsPack`, `isAdmin` et la résolution de l'agence (`agencyIdFor`). Un prestataire ne modifie que ses ressources ; un admin conserve l'accès global.
+- **Validation** : `src/lib/server/validation.ts` définit les schémas zod et `parseJson()` (réponse `400 invalid_payload`). `profileSchema` est strict : `role`, `verified`, `accountStatus`, `email` et tout champ de mot de passe sont rejetés. Le champ `plan` est vérifié séparément contre les plans publiés ; `verified` est accordé côté serveur après activation.
+- **Upload** : `/api/upload` exige une session, limite à 5 Mo, vérifie MIME + signature binaire et déduit le dossier de destination de la session (pas du formulaire).
+
+### 6.3 Persistance sûre
+
+- `src/lib/server/store.ts` fournit `withFileLock(file, task)` : une file d'attente par fichier sérialise lecture → décision → écriture **dans un même processus Node**.
+- `writeJsonAtomic()` écrit dans un fichier temporaire puis `rename()` atomique : aucun lecteur ne voit un JSON partiellement écrit.
+- `updateJson()` combine verrou, mutation et écriture atomique ; les mutations des comptes (`mutateUsers()`) utilisent le même verrou.
+- Limite : ces verrous ne couvrent **qu'un seul processus Node** (voir §11).
+
+---
+
+## 7. Données actuelles
+
+### 7.1 Fichiers JSON persistés
+
+| Fichier | Contenu | Route(s) associée(s) |
 |---|---|---|
-| `data/custom-offers.json` | Offres créées par les agences + offres masquées | `/api/custom-offers` |
+| `data/custom-offers.json` | Offres créées par les agences + identifiants masqués (`hidden`) | `/api/custom-offers` |
 | `data/guides.json` | Guides touristiques | `/api/guides` |
-| `data/messages.json` | Messages entre acteurs | `/api/messages` |
-| `data/reservations.json` | Réservations | `/api/reservations` |
-| `data/reviews.json` | Avis | `/api/reviews` |
+| `data/messages.json` | Messages entre acteurs, champ `read` | `/api/messages` |
+| `data/partners.json` | Partenaires hôteliers / agences de voyages | `/api/partners` |
+| `data/reservations.json` | Réservations et statuts | `/api/reservations` |
+| `data/reviews.json` | Avis (note 1 à 5) | `/api/reviews` |
+| `data/subscription-plans.json` | Plans d'abonnement et publication | `/api/subscription-plans` |
 | `data/trips.json` | Trajets de transport | `/api/trips` |
+| `data/vehicles.json` | Flotte des transporteurs | `/api/vehicles` |
+| `data/users.json` | Comptes avec `passwordHash` + `salt` ; généré au premier accès auth, **ignoré par `.gitignore`** | `/api/auth/*`, `/api/admin/users/[id]/status` |
 
-### 6.2 Données statiques TypeScript
+### 7.2 Données statiques TypeScript
 
 `src/lib/njangui-data.ts` contient les données de démonstration :
 
@@ -274,32 +348,38 @@ Interface (app/ + src/components)
 - packs touristiques (`PACKS`) avec coordonnées `lat` / `lng` ;
 - circuits (`CIRCUITS`) ;
 - destinations (`DESTINATIONS`) ;
-- hôtels à proximité (`HOTELS_NEARBY`) ;
+- hôtels à proximité (`HOTELS_NEARBY`, utilisés par les fiches `/hotel/[id]` et le sitemap) ;
 - guides (`GUIDES_FALLBACK`) ;
-- avis, témoignages et plans d'abonnement.
+- avis, témoignages et plans d'abonnement par défaut.
 
 Les fonctions `loadCustomOffers()`, `loadGuides()`, `loadSavedReservations()`, `loadReviews()` et `loadTrips()` combinent ces constantes avec le contenu des fichiers JSON via les routes API.
 
-### 6.3 Session et préférences
+### 7.3 Session et préférences
 
-| Clé localStorage | Usage |
+Les clés sont recensées dans `src/lib/storage-keys.ts` (`STORAGE_KEYS`) ; les constantes de session de `auth-store.ts` reprennent les mêmes valeurs.
+
+| Stockage | Usage |
 |---|---|
-| `dt_users_db` | Liste des utilisateurs, mots de passe en clair |
-| `dt_current_user` | Utilisateur connecté |
-| `njangui_lang` | Langue choisie (`fr` ou `en`) |
+| Cookie `njangui_session` | Session serveur signée (httpOnly) — **autorité** |
+| `dt_current_user` | Profil public en cache client (`STORAGE_KEYS.currentUser`) |
+| `dt_users_db` | Annuaire local de profils publics, sans credential (`STORAGE_KEYS.users`) |
+| `njangui_lang` | Langue choisie : `fr` ou `en` (`STORAGE_KEYS.lang`) |
+| `dt_theme` | Thème choisi : `light` ou `dark` (`STORAGE_KEYS.theme`) |
+| `njangui_wallet_${userId}` | Historique du portefeuille simulé (`STORAGE_KEYS.wallet`) |
 
 ---
 
-## 7. Routes de l'application
+## 8. Routes de l'application
 
 | Route | Description |
 |---|---|
-| `/` | Page d'accueil |
+| `/` | Page d'accueil unique |
+| `/home` | Redirection vers `/` (non indexée) |
 | `/auth` | Connexion / inscription |
 | `/search` | Recherche et filtrage des offres |
-| `/offers/[id]` | Détail d'une offre |
-| `/hotel/[id]` | Détail d'un hôtel |
-| `/reservation/[offerId]` | Tunnel de réservation en 5 étapes |
+| `/offers/[id]` | Détail d'une offre (metadata dynamique) |
+| `/hotel/[id]` | Détail d'un hôtel (metadata dynamique) |
+| `/reservation/[offerId]` | Tunnel de réservation en 5 étapes (non indexé) |
 | `/pricing` | Abonnements |
 | `/messages` | Messagerie |
 | `/dashboard/tourist` | Espace touriste |
@@ -308,29 +388,40 @@ Les fonctions `loadCustomOffers()`, `loadGuides()`, `loadSavedReservations()`, `
 | `/dashboard/agence-voyages` | Espace transporteur |
 | `/dashboard/guide` | Espace guide |
 | `/dashboard/admin` | Espace administrateur |
+| `/sitemap.xml`, `/robots.txt` | Fichiers SEO générés par Next.js |
 
 ---
 
-## 8. API actuelle (démonstration)
+## 9. API actuelle
 
-| Méthode | Route | Rôle |
+Toutes les écritures passent par `authorize()`, `parseJson()` et `src/lib/server/store.ts`. Les rôles indiqués ci-dessous sont appliqués côté serveur ; l'accès aux données est en outre filtré par `src/lib/server/scope.ts`.
+
+| Méthode | Route | Rôle / usage |
 |---|---|---|
-| `GET` / `POST` / `PUT` / `DELETE` | `/api/custom-offers` | Offres personnalisées et masquage |
-| `GET` / `POST` / `PUT` / `DELETE` | `/api/guides` | Guides touristiques |
-| `GET` / `POST` / `PUT` | `/api/messages` | Messagerie et marquage « lu » |
-| `GET` / `POST` | `/api/reservations` | Réservations |
-| `GET` / `POST` | `/api/reviews` | Avis |
-| `GET` / `POST` / `DELETE` | `/api/trips` | Trajets de transport |
-| `POST` | `/api/upload` | Upload local dans `public/images/agency-uploads` |
-
-Ces routes lisent et écrivent directement des fichiers JSON. Elles ne comportent **ni authentification, ni validation serveur, ni contrôle de propriété**.
+| `POST` | `/api/auth/login` | Public — connexion email/mot de passe, pose le cookie. |
+| `POST` | `/api/auth/demo-login` | Public — connexion démo par `userId`, **admin exclu**. |
+| `POST` | `/api/auth/register` | Public — inscription (rôles non-admin), mot de passe haché. |
+| `GET` | `/api/auth/me` | Public — profil public de la session courante ou `null` (no-store). |
+| `POST` | `/api/auth/logout` | Public — suppression du cookie. |
+| `PUT` | `/api/auth/profile` | Connecté — mise à jour du profil (schéma strict, plan vérifié). |
+| `PATCH` | `/api/admin/users/[id]/status` | Admin — suspendre/réactiver un compte non-admin. |
+| `GET` / `POST` / `PUT` / `DELETE` | `/api/custom-offers` | Lecture publique ; écritures agence/admin, propriété `ownsPack`. |
+| `GET` / `POST` / `PUT` / `DELETE` | `/api/guides` | Lecture publique (filtre `agencyId`) ; écritures agence/admin, `ownsGuide`. |
+| `GET` / `POST` / `PUT` | `/api/messages` | Connecté — conversation et marquage « lu » du destinataire. |
+| `GET` / `POST` / `PUT` / `DELETE` | `/api/partners` | Lecture publique (filtre `agencyId`) ; écritures agence/admin, `ownsPartner`. |
+| `GET` / `POST` / `PATCH` / `PUT` / `DELETE` | `/api/reservations` | Connecté — `GET` filtré par `ownsReservation` ; `PATCH`/`PUT` = changement de statut (touriste : annulation seulement) ; `DELETE` logique (`_deleted`). |
+| `GET` / `POST` | `/api/reviews` | Lecture publique ; publication connecté, auteur imposé (`ownsReview`). |
+| `GET` / `POST` / `PUT` / `DELETE` | `/api/subscription-plans` | Lecture publique des plans ; écritures réservées à l'admin. |
+| `GET` / `POST` / `DELETE` | `/api/trips` | Lecture publique ; écritures agence-voyages/admin, `ownsTransportResource`. |
+| `GET` / `POST` / `PUT` / `DELETE` | `/api/vehicles` | Lecture publique ; écritures agence-voyages/admin, `ownsTransportResource`. |
+| `POST` | `/api/upload` | Connecté — image locale (5 Mo max, JPEG/PNG/WebP/GIF), dossier déduit de la session. |
 
 ---
 
-## 9. Règles métier actuellement codées
+## 10. Règles métier actuellement codées
 
 - **Commission plateforme :** 10 % (`COMMISSION_RATE = 0.1`).
-- **Prix d'une réservation :**
+- **Prix d'une réservation** (calculé dans le tunnel client) :
 
   ```ts
   total =
@@ -339,34 +430,36 @@ Ces routes lisent et écrivent directement des fichiers JSON. Elles ne comporten
     trip.price * participants * 2;
   ```
 
-- **Statuts de réservation :** chaînes en français (`Confirmée`, `En attente`, `Annulée`, etc.).
-- **Statut d'une offre :** champ `hidden[]` dans `custom-offers.json` pour masquer une offre.
-- **Avis :** un utilisateur peut publier un avis avec une note de 1 à 5.
-- **Messages :** champ `read` pour le marquage comme lu.
+- **Statuts de réservation :** `Confirmée`, `En attente`, `Terminée`, `Annulée` (schéma zod serveur).
+- **Statut d'une offre :** identifiants dans le tableau `hidden` de `custom-offers.json`.
+- **Avis :** note de 1 à 5, un seul avis par couple offre/utilisateur, auteur vérifié côté serveur.
+- **Messages :** champ `read` pour le marquage comme lu, limité aux participants de la conversation.
 - **Guides :** champs optionnels `idDocument`, `paymentMethod`, `commission`.
-- **Abonnements agence :** `monthly`, `semester`, `yearly`.
+- **Abonnements agence :** `monthly`, `semester`, `yearly` ; seul un plan **publié** peut être choisi, et `verified` est positionné par le serveur.
+- **Comptes :** `accountStatus` (`active` / `suspended`) fait autorité côté serveur ; un compte suspendu ne peut pas ouvrir de session.
 
-Ces règles sont principalement exécutées **côté client**. Elles devront être déplacées dans une couche service côté serveur.
+Les écritures sont validées et filtrées côté serveur. Le **calcul du prix reste côté client** et doit être déplacé dans une couche service transactionnelle (lot E).
 
 ---
 
-## 10. Limites de l'existant
+## 11. Limites de l'existant
 
 | Limite | Impact |
 |---|---|
-| Mots de passe en clair dans `localStorage` | Aucune sécurité réelle |
-| Rôles vérifiés seulement dans les composants | Contournable facilement |
-| Fichiers JSON en écriture | Incompatible avec un hébergement serverless et les accès concurrents |
-| Upload dans `public/` | Ne fonctionne pas en production sur Vercel |
-| Aucune validation serveur | Données incohérentes possibles |
-| Aucun paiement réel | Les montants sont simulés |
-| Aucun email envoyé | Pas de confirmation de réservation |
-| Pas de tests automatisés | Risque de régression élevé |
-| Cartographie basique | Pas encore de POI unifiés, de sidebar riche ni d'itinéraires |
+| Verrous de fichiers locaux à **un seul processus Node** | Incompatible avec plusieurs instances / un hébergement serverless : accès concurrents non sérialisés entre processes. |
+| Activation d'un plan **sans vérification de paiement** | Un plan publié peut être activé depuis le profil sans preuve de règlement. |
+| `AUTH_SECRET` avec **valeur de développement par défaut** | À surcharger impérativement en production, sinon les jetons de session peuvent être forgés. |
+| Persistance **fichiers JSON**, pas de base de données | Pas de transactions, pas de requêtes relationnelles, volumes limités. |
+| Pas de paiement réel | Les montants, factures et portefeuille sont simulés. |
+| Upload local dans `public/` | Ne fonctionne pas de façon fiable en production sur une plateforme serverless/éphémère. |
+| Sessions signées stateless | Pas de révocation individuelle côté serveur hors suppression du cookie / suspension du compte. |
+| Aucun email envoyé | Pas de confirmation de réservation ni de réinitialisation de mot de passe. |
+| Pas de tests automatisés | Risque de régression élevé. |
+| Cartographie basique | Pas encore de POI unifiés, de sidebar riche ni d'itinéraires (Navigoo prévu). |
 
 ---
 
-## 11. Intégration Navigoo prévue
+## 12. Intégration Navigoo prévue
 
 Navigoo est une bibliothèque **frontend** basée sur Leaflet qui apporte :
 
@@ -391,18 +484,18 @@ Navigoo est une bibliothèque **frontend** basée sur Leaflet qui apporte :
 
 ---
 
-## 12. Backend cible — travaux restants
+## 13. Backend cible — travaux restants (lot E)
 
-1. Choisir l'infrastructure : PostgreSQL, Prisma, Auth.js, stockage objet, fournisseur Mobile Money.
+1. Choisir l'infrastructure : PostgreSQL, Prisma, stockage objet, fournisseur Mobile Money.
 2. Créer le schéma de données : `User`, `ProviderProfile`, `Offer`, `Booking`, `Payment`, `Review`, `Message`, `Invoice`, `AuditLog`.
-3. Migrer les comptes de démonstration et les fichiers JSON vers PostgreSQL.
-4. Remplacer l'authentification `localStorage` par une session serveur sécurisée.
-5. Déplacer les règles métier dans une couche service.
-6. Recréer les routes API avec validation Zod, pagination et contrôle des accès.
-7. Sécuriser les réservations avec transactions et calcul du prix côté serveur.
+3. Migrer les comptes de `data/users.json` et les fichiers JSON vers PostgreSQL.
+4. Faire évoluer la session signée vers des sessions serveur (rotation, révocation, `Secure`/`SameSite` durcis).
+5. Déplacer le calcul du prix et les règles métier dans une couche service transactionnelle.
+6. Remplacer les verrous de fichiers par des transactions / verrous distribués et ajouter pagination + audit des routes API.
+7. Conditionner l'activation d'un plan à la vérification effective du paiement.
 8. Intégrer le paiement Mobile Money et la génération de factures.
 9. Remplacer l'upload local par un stockage objet.
-10. Ajouter emails, notifications, modération et statistiques admin.
+10. Ajouter e-mails, notifications, modération et statistiques admin.
 11. Intégrer Navigoo et l'endpoint `/api/pois`.
 12. Ajouter tests, CI/CD, sauvegardes et monitoring.
 
@@ -410,11 +503,11 @@ Navigoo est une bibliothèque **frontend** basée sur Leaflet qui apporte :
 
 ---
 
-## 13. Installation et scripts
+## 14. Installation et scripts
 
 ### Prérequis
 
-- Node.js 20 ou supérieur
+- Node.js 20 ou supérieur (les routes API utilisent les modules Node `node:crypto` / `node:fs`).
 - npm
 
 ### Commandes
@@ -427,26 +520,48 @@ npm run start    # démarrage du build de production
 npm run lint     # analyse ESLint
 ```
 
-Aucune variable d'environnement n'est nécessaire pour l'instant. Un fichier `.env.example` sera ajouté lors de la construction du backend définitif.
+### Variables d'environnement
+
+Créer un fichier `.env.local` à la racine (les fichiers `.env*` sont ignorés par git) :
+
+```bash
+# Secret HMAC de signature du cookie de session.
+# Obligatoire en production : sans valeur, un secret de développement est utilisé.
+AUTH_SECRET="remplacez-par-une-chaine-aleatoire-longue"
+
+# URL publique utilisée par les metadata, le sitemap et robots.txt.
+# Défaut : https://njangui.cm
+NEXT_PUBLIC_SITE_URL="https://njangui.cm"
+```
+
+`data/users.json` est créé automatiquement au premier appel d'authentification et n'est pas versionné.
 
 ---
 
-## 14. Critères d'acceptation du prototype actuel
+## 15. Critères d'acceptation du prototype actuel
 
-- [ ] Un visiteur peut parcourir le catalogue sans se connecter.
-- [ ] Un utilisateur peut s'inscrire et se connecter avec l'un des six rôles.
-- [ ] Chaque rôle est redirigé vers son dashboard.
-- [ ] Une agence peut créer, modifier, supprimer et masquer une offre.
-- [ ] Une agence peut gérer ses guides.
-- [ ] Un transporteur peut ajouter et supprimer un trajet.
-- [ ] Un touriste peut compléter le tunnel de réservation et voir le prix évoluer selon l'hôtel et le transport choisis.
-- [ ] Un touriste peut publier un avis.
-- [ ] La langue et le thème peuvent être changés.
-- [ ] Les données créées persistent après rechargement via les fichiers JSON ou `localStorage`.
+- [x] Un visiteur peut parcourir le catalogue sans se connecter.
+- [x] Un utilisateur peut s'inscrire et se connecter avec l'un des cinq rôles autorisés (le rôle admin est réservé).
+- [x] Le compte admin doit saisir son mot de passe (connexion démo refusée pour lui).
+- [x] Chaque rôle est redirigé vers son dashboard et les tableaux de bord vérifient le rôle.
+- [x] Aucun mot de passe ni hash n'est exposé dans le bundle client ou `localStorage`.
+- [x] Les routes API refusent les requêtes non authentifiées (401) ou hors rôle (403).
+- [x] Une agence peut créer, modifier, supprimer et masquer ses propres offres.
+- [x] Une agence peut gérer ses guides et ses partenaires.
+- [x] Un transporteur peut ajouter et supprimer ses trajets et gérer sa flotte.
+- [x] Un touriste peut compléter le tunnel de réservation et voir le prix évoluer selon l'hôtel et le transport choisis.
+- [x] Un touriste peut publier un avis.
+- [x] La langue et le thème peuvent être changés.
+- [x] Les données créées persistent après rechargement dans les fichiers JSON ; la session persiste via le cookie serveur.
+- [x] Les entrées API sont validées par zod et les écritures sont atomiques.
+- [x] Les pages publiques disposent de metadata et le site expose sitemap/robots.
+- [ ] L'activation d'un abonnement est conditionnée à un paiement vérifié.
+- [ ] Les données sont stockées dans une base avec transactions (pas de fichiers JSON).
+- [ ] Navigoo, les e-mails et les tests automatisés sont intégrés.
 
 ---
 
-## 15. Glossaire
+## 16. Glossaire
 
 | Terme | Définition |
 |---|---|
@@ -456,8 +571,14 @@ Aucune variable d'environnement n'est nécessaire pour l'instant. Un fichier `.e
 | **POI** | Point Of Interest : lieu affichable sur la carte. |
 | **Multi-tenant** | Plusieurs prestataires distincts hébergés sur la même plateforme. |
 | **Route Handler** | Fichier `route.ts` Next.js exposant un endpoint HTTP. |
-| **localStorage** | Stockage temporaire du navigateur utilisé ici pour simuler la session. |
+| **localStorage** | Stockage du navigateur utilisé ici comme **cache de profils publics et de préférences** ; l'autorité de session est le cookie serveur. |
+| **Cookie httpOnly** | Cookie inaccessible au JavaScript navigateur, utilisé ici pour transporter le jeton de session signé. |
+| **HMAC-SHA256** | Signature du jeton de session avec `AUTH_SECRET`, vérifiée en temps constant. |
+| **scrypt** | Fonction de hachage de mot de passe avec sel, utilisée côté serveur. |
+| **Écriture atomique** | Écriture dans un fichier temporaire puis renommage, pour éviter un fichier partiellement écrit. |
+| **Verrou de fichier** | File d'attente par fichier sérialisant lecture-modification-écriture dans un processus Node. |
+| **Zod** | Bibliothèque de validation des données utilisée côté client et dans les routes API. |
 
 ---
 
-*Document maintenu dans le dépôt du projet. Il décrit l'existant et sert de base à la construction du backend définitif.*
+*Document maintenu dans le dépôt du projet. Il décrit l'existant après les lots A → D et sert de base à la construction du backend définitif (lot E).*

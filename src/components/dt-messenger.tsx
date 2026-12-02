@@ -1,7 +1,15 @@
 "use client";
+import { DtImage } from "@/src/components/ui/dt-image";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { getCurrentUser, getAllUsers, getUserById, type DtUser } from "@/src/lib/auth-store";
+import {
+  getCurrentUser,
+  getAllUsers,
+  getUserById,
+  loadUsersFromServer,
+  USERS_CHANGE_EVENT,
+  type DtUser,
+} from "@/src/lib/auth-store";
 import { AGENCIES, getAllReservations, getMessagesBetween, loadGuides, loadSavedMessages, loadSavedReservations, sendMessage, type MessageData } from "@/src/lib/njangui-data";
 import {
   canonicalUserId,
@@ -22,7 +30,7 @@ import {
 } from "@/src/lib/messaging-contacts";
 import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
-import { Card, CardContent } from "@/src/components/ui/card";
+import { CardContent } from "@/src/components/ui/card";
 import { ArrowLeft, Check, Filter, MessageCircle, Search, Send, Users, X } from "lucide-react";
 import {
   DropdownMenu,
@@ -32,6 +40,8 @@ import {
   DropdownMenuTrigger,
 } from "@/src/components/ui/dropdown-menu";
 import { useLang } from "@/src/lib/lang";
+import { toast } from "sonner";
+import * as Dialog from "@radix-ui/react-dialog";
 
 interface DtMessengerProps {
   /** Fourni par le dashboard agence pour afficher le bouton « Contacts ». */
@@ -58,6 +68,8 @@ export function DtMessenger({ agencyId, initialContactId, contactNonce }: DtMess
   const [directoryTick, setDirectoryTick] = useState(0);
   const [availableContacts, setAvailableContacts] = useState<DtUser[]>([]);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const userRef = useRef<DtUser | null>(null);
+  const refreshRef = useRef<() => void>(() => {});
 
   const isTouristAgencyDirectory = !!agencyId;
   const isTouristDirectory = !!user && user.role === "tourist" && !agencyId;
@@ -74,6 +86,7 @@ export function DtMessenger({ agencyId, initialContactId, contactNonce }: DtMess
     isAdminDirectory;
 
   const contacts = useMemo(() => {
+    void directoryTick; // invalidation explicite de l'annuaire local
     if (agencyId) return getTouristAgencyDirectoryContacts();
     if (user?.role === "tourist") return getTouristDirectoryContacts();
     if (user?.role === "guide") return getGuideDirectoryContacts();
@@ -174,12 +187,22 @@ export function DtMessenger({ agencyId, initialContactId, contactNonce }: DtMess
   }
 
   useEffect(() => {
-    const u = getCurrentUser();
     let firstLoad = true;
 
     const refresh = async () => {
-      await Promise.all([loadSavedMessages(), loadGuides(), loadSavedReservations(true)]);
-      setUser(u);
+      await Promise.all([
+        loadUsersFromServer(),
+        loadSavedMessages(),
+        loadGuides(),
+        loadSavedReservations(true),
+      ]);
+      // Relire la session à chaque cycle : un profil figé au montage masquerait
+      // les changements de rôle/statut et les contacts associés.
+      const u = getCurrentUser();
+      if (JSON.stringify(userRef.current) !== JSON.stringify(u)) {
+        userRef.current = u;
+        setUser(u);
+      }
       setMessagesReady(true);
       setDirectoryTick((tick) => tick + 1);
       if (!u) return;
@@ -215,9 +238,28 @@ export function DtMessenger({ agencyId, initialContactId, contactNonce }: DtMess
       setAvailableContacts(contacts);
     };
 
-    refresh().catch(() => setMessagesReady(true));
+    refreshRef.current = () => {
+      refresh().catch(() => setMessagesReady(true));
+    };
+    refreshRef.current();
     const interval = window.setInterval(() => { refresh().catch(() => {}); }, 4000);
     return () => window.clearInterval(interval);
+  }, []);
+
+  // Mise à jour immédiate des contacts : nouvelle inscription, suspension,
+  // changement de profil dans un autre onglet ou retour sur l'onglet messages.
+  useEffect(() => {
+    const onContactsChange = () => refreshRef.current();
+    window.addEventListener(USERS_CHANGE_EVENT, onContactsChange);
+    window.addEventListener("dt-auth-change", onContactsChange);
+    window.addEventListener("storage", onContactsChange);
+    window.addEventListener("focus", onContactsChange);
+    return () => {
+      window.removeEventListener(USERS_CHANGE_EVENT, onContactsChange);
+      window.removeEventListener("dt-auth-change", onContactsChange);
+      window.removeEventListener("storage", onContactsChange);
+      window.removeEventListener("focus", onContactsChange);
+    };
   }, []);
 
   // Clic sur « Contacter » depuis une liste du dashboard : le messenger est déjà monté.
@@ -259,7 +301,7 @@ export function DtMessenger({ agencyId, initialContactId, contactNonce }: DtMess
       setMessages((prev) => [...prev, msg]);
       setConvs(getConversationsForUser(user));
     } catch {
-      window.alert(t("message_send_error"));
+      toast.error(t("message_send_error"));
     }
   }
 
@@ -279,7 +321,7 @@ export function DtMessenger({ agencyId, initialContactId, contactNonce }: DtMess
         avatar: knownUser.avatar ?? "",
       };
     }
-    const agency = AGENCIES.find(a => a.id === otherId || (a as any).userId === otherId);
+    const agency = AGENCIES.find(a => a.id === otherId || ("userId" in a && a.userId === otherId));
     if (agency) return { name: agency.name, avatar: agency.logo };
     return { name: otherId, avatar: "" };
   }
@@ -385,9 +427,9 @@ export function DtMessenger({ agencyId, initialContactId, contactNonce }: DtMess
                   className={`w-full text-left px-4 py-3 hover:bg-muted/50 transition-colors ${isUnread ? "bg-orange-50 font-bold" : ""} ${selectedConv?.withUserId === conv.withUserId ? "bg-muted" : ""}`}
                 >
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-[#EA580C]/10 flex items-center justify-center shrink-0 text-xs font-bold text-[#EA580C] overflow-hidden">
+                    <div className="w-10 h-10 rounded-full bg-brand/10 flex items-center justify-center shrink-0 text-xs font-bold text-brand overflow-hidden">
                       {info.avatar ? (
-                        <img src={info.avatar} alt="" className="w-full h-full object-cover" />
+                        <DtImage src={info.avatar} alt="" className="w-full h-full object-cover" />
                       ) : (
                         info.name.charAt(0).toUpperCase()
                       )}
@@ -409,7 +451,7 @@ export function DtMessenger({ agencyId, initialContactId, contactNonce }: DtMess
         {availableContacts.length > 0 && (
           <div className="border-b p-3 space-y-2">
             <div className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-              {user.role === "guide" ? "Touristes à contacter" : "Mes guides"}
+              {t(user.role === "guide" ? "tourists_to_contact" : "guides_to_contact")}
             </div>
             {availableContacts.map(contact => (
               <button
@@ -423,9 +465,9 @@ export function DtMessenger({ agencyId, initialContactId, contactNonce }: DtMess
                 className="w-full flex items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-muted/60"
               >
                 {contact.avatar ? (
-                  <img src={contact.avatar} alt="" className="w-8 h-8 rounded-full object-cover" />
+                  <DtImage src={contact.avatar} alt="" className="w-8 h-8 rounded-full object-cover" />
                 ) : (
-                  <div className="w-8 h-8 rounded-full bg-[#EA580C]/10 text-[#EA580C] flex items-center justify-center text-xs font-bold">
+                  <div className="w-8 h-8 rounded-full bg-brand/10 text-brand flex items-center justify-center text-xs font-bold">
                     {contact.firstName.charAt(0)}
                   </div>
                 )}
@@ -454,12 +496,12 @@ export function DtMessenger({ agencyId, initialContactId, contactNonce }: DtMess
         ) : (
           <>
             <div className="p-4 border-b flex items-center gap-3">
-              <Button variant="ghost" size="icon" className="sm:hidden" onClick={() => setShowMobileList(true)}>
+              <Button variant="ghost" size="icon" aria-label={t("back_to_conversations")} className="sm:hidden" onClick={() => setShowMobileList(true)}>
                 <ArrowLeft size={18} />
               </Button>
-              <div className="w-9 h-9 rounded-full bg-[#EA580C]/10 flex items-center justify-center shrink-0 text-xs font-bold text-[#EA580C] overflow-hidden">
+              <div className="w-9 h-9 rounded-full bg-brand/10 flex items-center justify-center shrink-0 text-xs font-bold text-brand overflow-hidden">
                 {otherUser?.avatar ? (
-                  <img src={otherUser.avatar} alt="" className="w-full h-full object-cover" />
+                  <DtImage src={otherUser.avatar} alt="" className="w-full h-full object-cover" />
                 ) : (
                   otherUser?.name.charAt(0).toUpperCase()
                 )}
@@ -479,7 +521,7 @@ export function DtMessenger({ agencyId, initialContactId, contactNonce }: DtMess
                 const isMe = selfAliases.includes(m.senderId);
                 return (
                   <div key={m.id} className={`flex ${isMe ? "justify-end" : "justify-start"}`}>
-                    <div className={`max-w-[75%] px-4 py-2 rounded-2xl text-sm ${isMe ? "bg-[#EA580C] text-white rounded-br-sm" : "bg-muted rounded-bl-sm"}`}>
+                    <div className={`max-w-[75%] px-4 py-2 rounded-2xl text-sm ${isMe ? "bg-brand text-white rounded-br-sm" : "bg-muted rounded-bl-sm"}`}>
                       <div>{m.text}</div>
                       <div className={`text-[10px] mt-1 ${isMe ? "text-orange-200" : "text-muted-foreground"}`}>
                         {formatDate(m.createdAt)}
@@ -494,13 +536,14 @@ export function DtMessenger({ agencyId, initialContactId, contactNonce }: DtMess
 
             <div className="p-4 border-t flex gap-2">
               <Input
+                aria-label={t("message_placeholder_messenger")}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") handleSend(); }}
                 placeholder={t("message_placeholder_messenger")}
                 className="flex-1"
               />
-              <Button size="icon" onClick={handleSend} disabled={!input.trim()}>
+              <Button size="icon" aria-label={t("message_send_btn")} onClick={handleSend} disabled={!input.trim()}>
                 <Send size={16} />
               </Button>
             </div>
@@ -508,15 +551,16 @@ export function DtMessenger({ agencyId, initialContactId, contactNonce }: DtMess
         )}
       </div>
 
-      {/* Contact picker */}
-      {showContacts && hasDirectory && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4" onClick={() => setShowContacts(false)}>
-          <Card className="w-full max-w-lg max-h-[85vh] overflow-hidden" onClick={(e) => e.stopPropagation()}>
+      {/* Contact picker — Radix Dialog */}
+      <Dialog.Root open={showContacts && hasDirectory} onOpenChange={setShowContacts}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-[60] bg-black/50" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-[61] flex max-h-[85vh] w-full max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border bg-card text-card-foreground shadow-xl focus:outline-none">
             <CardContent className="p-0 flex flex-col max-h-[85vh]">
               <div className="flex items-start justify-between gap-3 border-b p-4">
                 <div>
-                  <h3 className="font-bold text-lg">{t("contacts_modal_title")}</h3>
-                  <p className="text-xs text-muted-foreground mt-0.5">
+                  <Dialog.Title className="font-bold text-lg">{t("contacts_modal_title")}</Dialog.Title>
+                  <Dialog.Description className="text-xs text-muted-foreground mt-0.5">
                     {isTouristAgencyDirectory
                       ? t("contacts_modal_desc_tourist_agency")
                       : isTouristDirectory
@@ -530,11 +574,13 @@ export function DtMessenger({ agencyId, initialContactId, contactNonce }: DtMess
                       : isAdminDirectory
                       ? t("contacts_modal_desc_admin")
                       : t("contacts_modal_desc")}
-                  </p>
+                  </Dialog.Description>
                 </div>
-                <button onClick={() => setShowContacts(false)} className="p-1 rounded hover:bg-accent">
-                  <X size={18} />
-                </button>
+                <Dialog.Close asChild>
+                  <button type="button" aria-label={t("modal_close")} className="p-1 rounded hover:bg-accent">
+                    <X size={18} />
+                  </button>
+                </Dialog.Close>
               </div>
 
               <div className="p-3 border-b">
@@ -571,10 +617,10 @@ export function DtMessenger({ agencyId, initialContactId, contactNonce }: DtMess
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-56 z-[70]">
-                      <DropdownMenuLabel>Catégorie</DropdownMenuLabel>
+                      <DropdownMenuLabel>{t("category_filter_label")}</DropdownMenuLabel>
                       <DropdownMenuItem onSelect={() => setContactCategoryFilter("all")} className="justify-between">
                         <span>{t("contacts_filter_all")}</span>
-                        {contactCategoryFilter === "all" && <Check size={14} className="text-[#EA580C]" />}
+                        {contactCategoryFilter === "all" && <Check size={14} className="text-brand" />}
                       </DropdownMenuItem>
                       {directoryGroupDefs.map((g) => (
                         <DropdownMenuItem
@@ -583,7 +629,7 @@ export function DtMessenger({ agencyId, initialContactId, contactNonce }: DtMess
                           className="justify-between"
                         >
                           <span>{g.label}</span>
-                          {contactCategoryFilter === g.key && <Check size={14} className="text-[#EA580C]" />}
+                          {contactCategoryFilter === g.key && <Check size={14} className="text-brand" />}
                         </DropdownMenuItem>
                       ))}
                     </DropdownMenuContent>
@@ -597,17 +643,17 @@ export function DtMessenger({ agencyId, initialContactId, contactNonce }: DtMess
                 ) : (
                   groupedContacts.map((group) => (
                     <div key={group.key}>
-                      <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-[#EA580C]">{group.label}</h4>
+                      <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-brand">{group.label}</h4>
                       <div className="space-y-1">
                         {group.items.map((contact) => (
                           <button
                             key={contact.id}
-                            onClick={() => openConversation(contact)}
+                            onClick={() => { openConversation(contact); setShowContacts(false); }}
                             className="w-full flex items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-muted/60 transition-colors"
                           >
-                            <div className="w-9 h-9 rounded-full bg-[#EA580C]/10 text-[#EA580C] flex items-center justify-center text-xs font-bold overflow-hidden shrink-0">
+                            <div className="w-9 h-9 rounded-full bg-brand/10 text-brand flex items-center justify-center text-xs font-bold overflow-hidden shrink-0">
                               {contact.avatar ? (
-                                <img src={contact.avatar} alt="" className="w-full h-full object-cover" />
+                                <DtImage src={contact.avatar} alt="" className="w-full h-full object-cover" />
                               ) : (
                                 contact.name.charAt(0).toUpperCase()
                               )}
@@ -625,9 +671,9 @@ export function DtMessenger({ agencyId, initialContactId, contactNonce }: DtMess
                 )}
               </div>
             </CardContent>
-          </Card>
-        </div>
-      )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   );
 }

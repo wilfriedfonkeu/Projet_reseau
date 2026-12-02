@@ -1,61 +1,84 @@
 import { NextResponse } from "next/server";
-import { promises as fs } from "fs";
-import path from "path";
-import type { PartnerData } from "@/src/lib/njangui-data";
+import { authorize } from "@/src/lib/server/auth";
+import { isAdmin, ownsAgencyResource, ownsPartner } from "@/src/lib/server/scope";
+import { dataFile, readJson, updateJson } from "@/src/lib/server/store";
+import {
+  idSchema,
+  partnerSchema,
+  partnerUpdateSchema,
+  parseJson,
+} from "@/src/lib/server/validation";
 
-const DATA_FILE = path.join(process.cwd(), "data", "partners.json");
+const DATA_FILE = dataFile("partners.json");
+type Partner = Record<string, unknown> & { id?: string; agencyId?: string };
 
-async function readPartners(): Promise<PartnerData[]> {
-  try {
-    const raw = await fs.readFile(DATA_FILE, "utf-8");
-    const data = JSON.parse(raw);
-    return Array.isArray(data) ? data : [];
-  } catch {
-    return [];
-  }
-}
+const forbidden = () => NextResponse.json({ error: "forbidden" }, { status: 403 });
+const notFound = () => NextResponse.json({ error: "Partner not found" }, { status: 404 });
 
-async function writePartners(data: PartnerData[]) {
-  await fs.mkdir(path.dirname(DATA_FILE), { recursive: true });
-  await fs.writeFile(DATA_FILE, JSON.stringify(data, null, 2), "utf-8");
-}
-
+/** Annuaire public des partenaires, éventuellement filtré par agence. */
 export async function GET(request: Request) {
-  const url = new URL(request.url);
-  const agencyId = url.searchParams.get("agencyId");
-  const partners = await readPartners();
-  if (agencyId) {
-    return NextResponse.json(partners.filter(p => p.agencyId === agencyId));
-  }
-  return NextResponse.json(partners);
+  const partners = await readJson<Partner[]>(DATA_FILE, []);
+  const agencyId = new URL(request.url).searchParams.get("agencyId");
+  return NextResponse.json(agencyId ? partners.filter((p) => p.agencyId === agencyId) : partners);
 }
 
 export async function POST(request: Request) {
-  const partner: PartnerData = await request.json();
-  const partners = await readPartners();
+  const { user, response } = await authorize(request, ["agency", "admin"]);
+  if (response) return response;
+
+  const { data, response: invalid } = await parseJson(request, partnerSchema);
+  if (invalid) return invalid;
+  const partner = data! as Partner;
+  if (!ownsPartner(user!, partner)) return forbidden();
   partner.id = partner.id || `par_${Date.now()}`;
-  partners.unshift(partner);
-  await writePartners(partners);
+
+  const result = await updateJson<Partner[]>(DATA_FILE, [], (partners) => {
+    if (partners.some((item) => item.id === partner.id)) return null;
+    return [partner, ...partners];
+  });
+  if (!result) return NextResponse.json({ error: "Partner already exists" }, { status: 409 });
   return NextResponse.json(partner, { status: 201 });
 }
 
 export async function PUT(request: Request) {
-  const updated: Partial<PartnerData> = await request.json();
-  const partners = await readPartners();
-  const idx = partners.findIndex(p => p.id === updated.id);
-  if (idx === -1) return NextResponse.json({ error: "Partner not found" }, { status: 404 });
-  partners[idx] = { ...partners[idx], ...updated };
-  await writePartners(partners);
-  return NextResponse.json(partners[idx]);
+  const { user, response } = await authorize(request, ["agency", "admin"]);
+  if (response) return response;
+
+  const { data, response: invalid } = await parseJson(request, partnerUpdateSchema);
+  if (invalid) return invalid;
+  const { id, ...updates } = data! as Partner;
+
+  const result = await updateJson<Partner[]>(DATA_FILE, [], (partners) => {
+    const index = partners.findIndex((item) => item.id === id);
+    if (index === -1) return null;
+    const existing = partners[index];
+    if (!ownsPartner(user!, existing)) return undefined;
+    if (!isAdmin(user!) && updates.agencyId && !ownsAgencyResource(user!, updates.agencyId)) {
+      return undefined;
+    }
+    const next = [...partners];
+    next[index] = { ...existing, ...updates, id };
+    return next;
+  });
+  if (result === undefined) return forbidden();
+  if (result === null) return notFound();
+  return NextResponse.json(result.find((item) => item.id === id));
 }
 
 export async function DELETE(request: Request) {
-  const { id } = await request.json();
-  const partners = await readPartners();
-  const filtered = partners.filter(p => p.id !== id);
-  if (filtered.length === partners.length) {
-    return NextResponse.json({ error: "Partner not found" }, { status: 404 });
-  }
-  await writePartners(filtered);
+  const { user, response } = await authorize(request, ["agency", "admin"]);
+  if (response) return response;
+
+  const { data, response: invalid } = await parseJson(request, idSchema);
+  if (invalid) return invalid;
+
+  const result = await updateJson<Partner[]>(DATA_FILE, [], (partners) => {
+    const target = partners.find((item) => item.id === data!.id);
+    if (!target) return null;
+    if (!ownsPartner(user!, target)) return undefined;
+    return partners.filter((item) => item.id !== data!.id);
+  });
+  if (result === undefined) return forbidden();
+  if (result === null) return notFound();
   return NextResponse.json({ success: true });
 }

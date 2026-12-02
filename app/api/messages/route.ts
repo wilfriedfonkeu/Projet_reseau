@@ -1,55 +1,109 @@
 import { NextResponse } from "next/server";
-import { promises as fs } from "fs";
-import path from "path";
+import { authorize } from "@/src/lib/server/auth";
+import { AGENCIES } from "@/src/lib/njangui-data";
+import type { DtUser } from "@/src/lib/auth-store";
+import { dataFile, readJson, updateJson } from "@/src/lib/server/store";
+import { conversationSchema, messageSchema, parseJson } from "@/src/lib/server/validation";
 
-const DATA_FILE = path.join(process.cwd(), "data", "messages.json");
+const DATA_FILE = dataFile("messages.json");
 
-async function readStore(): Promise<unknown[]> {
-  try {
-    const raw = await fs.readFile(DATA_FILE, "utf-8");
-    return JSON.parse(raw);
-  } catch {
-    return [];
+interface StoredMessage {
+  id?: string;
+  senderId?: string;
+  receiverId?: string;
+  text?: string;
+  read?: boolean;
+}
+
+/** Reproduit côté serveur les alias utilisés par la messagerie (agences, guides, partenaires). */
+async function aliasesFor(user: DtUser): Promise<Set<string>> {
+  const aliases = new Set<string>([user.id]);
+
+  const agencies = AGENCIES as Array<{ id?: string; userId?: string }>;
+  for (const agency of agencies) {
+    if (agency.userId === user.id) {
+      if (agency.id) aliases.add(agency.id);
+      if (agency.userId) aliases.add(agency.userId);
+    }
   }
+  for (const guide of await readJson<Array<Record<string, unknown>>>(dataFile("guides.json"), [])) {
+    const guideId = String(guide.id ?? "");
+    if (
+      guide.userId === user.id ||
+      guideId === user.guideId ||
+      String(guide.name ?? "").toLowerCase() === `${user.firstName} ${user.lastName}`.toLowerCase()
+    ) {
+      aliases.add(guideId);
+      aliases.add(`guide_${guideId}`);
+      aliases.add(`g_${guideId}`);
+      if (typeof guide.userId === "string") aliases.add(guide.userId);
+    }
+  }
+  for (const partner of await readJson<Array<Record<string, unknown>>>(dataFile("partners.json"), [])) {
+    if (partner.userId === user.id) {
+      const partnerId = String(partner.id ?? "");
+      aliases.add(partnerId);
+      aliases.add(`partner_${partnerId}`);
+      aliases.add(user.id);
+    }
+  }
+  return aliases;
 }
 
-async function writeStore(data: unknown[]) {
-  await fs.mkdir(path.dirname(DATA_FILE), { recursive: true });
-  await fs.writeFile(DATA_FILE, JSON.stringify(data, null, 2), "utf-8");
-}
-
-export async function GET() {
-  const store = await readStore();
-  return NextResponse.json(store);
+export async function GET(request: Request) {
+  const { user, response } = await authorize(request);
+  if (response) return response;
+  const store = await readJson<StoredMessage[]>(DATA_FILE, []);
+  if (user?.role === "admin") return NextResponse.json(store);
+  const aliases = await aliasesFor(user!);
+  return NextResponse.json(
+    store.filter(
+      (message) =>
+        !!message.senderId &&
+        !!message.receiverId &&
+        (aliases.has(message.senderId) || aliases.has(message.receiverId))
+    )
+  );
 }
 
 export async function POST(request: Request) {
-  try {
-    const msg = await request.json();
-    if (!msg || typeof msg.id !== "string" || typeof msg.senderId !== "string" || typeof msg.receiverId !== "string" || typeof msg.text !== "string" || !msg.text.trim()) {
-      return NextResponse.json({ error: "Invalid message" }, { status: 400 });
-    }
-    const store = await readStore() as Array<{ id?: string }>;
-    if (store.some((item) => item.id === msg.id)) return NextResponse.json({ error: "Duplicate message" }, { status: 409 });
-    store.push({ ...msg, text: msg.text.trim() });
-    await writeStore(store);
-    return NextResponse.json({ success: true });
-  } catch {
-    return NextResponse.json({ error: "Message could not be saved" }, { status: 500 });
+  const { user, response } = await authorize(request);
+  if (response) return response;
+
+  const { data, response: invalid } = await parseJson(request, messageSchema);
+  if (invalid) return invalid;
+  const msg = data! as StoredMessage;
+  const aliases = await aliasesFor(user!);
+  if (!aliases.has(msg.senderId!)) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
+
+  const result = await updateJson<StoredMessage[]>(DATA_FILE, [], (store) => {
+    if (store.some((item) => item.id === msg.id)) return null;
+    return [...store, { ...msg, text: msg.text!.trim() }];
+  });
+  if (!result) return NextResponse.json({ error: "Duplicate message" }, { status: 409 });
+  return NextResponse.json({ success: true }, { status: 201 });
 }
 
 export async function PUT(request: Request) {
-  try {
-    const { userId, otherId } = await request.json();
-    if (typeof userId !== "string" || typeof otherId !== "string") return NextResponse.json({ error: "Invalid participants" }, { status: 400 });
-    const store: any[] = await readStore();
-    for (const m of store) {
-      if (m.receiverId === userId && m.senderId === otherId && !m.read) m.read = true;
-    }
-    await writeStore(store);
-    return NextResponse.json({ success: true });
-  } catch {
-    return NextResponse.json({ error: "Conversation could not be updated" }, { status: 500 });
+  const { user, response } = await authorize(request);
+  if (response) return response;
+
+  const { data, response: invalid } = await parseJson(request, conversationSchema);
+  if (invalid) return invalid;
+  const { userId, otherId } = data!;
+  const aliases = await aliasesFor(user!);
+  if (!aliases.has(userId)) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
+
+  await updateJson<StoredMessage[]>(DATA_FILE, [], (store) =>
+    store.map((message) =>
+      message.receiverId === userId && message.senderId === otherId && !message.read
+        ? { ...message, read: true }
+        : message
+    )
+  );
+  return NextResponse.json({ success: true });
 }

@@ -2,6 +2,8 @@
 // Njangui — Données de démonstration
 // ============================================================
 
+import { STORAGE_KEYS } from "./storage-keys";
+
 export interface IdDocument {
   type: "cni" | "passport";
   number: string;
@@ -462,7 +464,7 @@ export interface WalletTransaction {
 
 export function getWalletBalance(userId: string): number {
   if (typeof window === "undefined") return 0;
-  const raw = localStorage.getItem(`njangui_wallet_${userId}`);
+  const raw = localStorage.getItem(STORAGE_KEYS.wallet(userId));
   if (!raw) return 0;
   const data = JSON.parse(raw);
   return data.balance ?? 0;
@@ -473,7 +475,7 @@ export function addMoneyToWallet(userId: string, amount: number, method: WalletT
   if (!["carte_bancaire", "orange_money", "mobile_money"].includes(method)) {
     return { balance: getWalletBalance(userId), error: "Méthode de paiement invalide." };
   }
-  const raw = localStorage.getItem(`njangui_wallet_${userId}`);
+  const raw = localStorage.getItem(STORAGE_KEYS.wallet(userId));
   let data: { balance: number; transactions: WalletTransaction[] };
   if (raw) {
     data = JSON.parse(raw);
@@ -487,13 +489,13 @@ export function addMoneyToWallet(userId: string, amount: number, method: WalletT
     date: new Date().toISOString(),
     type: "deposit",
   });
-  localStorage.setItem(`njangui_wallet_${userId}`, JSON.stringify(data));
+  localStorage.setItem(STORAGE_KEYS.wallet(userId), JSON.stringify(data));
   return { balance: data.balance, error: null };
 }
 
 export function getWalletHistory(userId: string): WalletTransaction[] {
   if (typeof window === "undefined") return [];
-  const raw = localStorage.getItem(`njangui_wallet_${userId}`);
+  const raw = localStorage.getItem(STORAGE_KEYS.wallet(userId));
   if (!raw) return [];
   return JSON.parse(raw).transactions ?? [];
 }
@@ -541,16 +543,17 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
   { id: "yearly", label: "Annuel", price: 200000, period: "an", publications: 50, popular: false, save: "100 000 FCFA", published: true },
 ];
 
-function normalizeSubscriptionPlan(plan: any): SubscriptionPlan {
+function normalizeSubscriptionPlan(plan: unknown): SubscriptionPlan {
+  const raw = (plan ?? {}) as Partial<SubscriptionPlan>;
   return {
-    id: String(plan?.id ?? `plan_${Date.now()}`),
-    label: String(plan?.label ?? ""),
-    price: Number(plan?.price) || 0,
-    period: String(plan?.period ?? ""),
-    publications: Number(plan?.publications) || 0,
-    popular: Boolean(plan?.popular),
-    save: plan?.save == null || plan?.save === "" ? null : String(plan.save),
-    published: plan?.published !== false,
+    id: String(raw.id ?? `plan_${Date.now()}`),
+    label: String(raw.label ?? ""),
+    price: Number(raw.price) || 0,
+    period: String(raw.period ?? ""),
+    publications: Number(raw.publications) || 0,
+    popular: Boolean(raw.popular),
+    save: raw.save == null || raw.save === "" ? null : String(raw.save),
+    published: raw.published !== false,
   };
 }
 
@@ -1208,7 +1211,7 @@ function isAgencyAccountActiveById(agencyId?: string): boolean {
   const agency = AGENCIES.find((a) => a.id === agencyId);
   if (!agency?.userId) return true;
   try {
-    const stored = JSON.parse(window.localStorage.getItem("dt_users_db") || "[]") as Array<{ id?: string; accountStatus?: string }>;
+    const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEYS.users) || "[]") as Array<{ id?: string; accountStatus?: string }>;
     const user = Array.isArray(stored) ? stored.find((u) => u?.id === agency.userId) : undefined;
     if (user) return user.accountStatus !== "suspended";
   } catch {
@@ -1281,13 +1284,13 @@ export async function updateCustomOffer(id: string, updates: Partial<typeof PACK
   let changed = false;
   const idx = _offlineOffers.findIndex(o => o.id === id);
   if (idx !== -1) {
-    _offlineOffers[idx] = { ...(_offlineOffers[idx] as any), ...updates } as any;
+    _offlineOffers[idx] = { ..._offlineOffers[idx], ...updates };
     changed = true;
   }
   // Mettre à jour aussi dans les packs intégrés (pour les offres built-in modifiables)
   const builtIdx = PACKS.findIndex(p => p.id === id);
   if (builtIdx !== -1) {
-    (PACKS as any)[builtIdx] = { ...PACKS[builtIdx], ...updates };
+    PACKS[builtIdx] = { ...PACKS[builtIdx], ...updates };
     changed = true;
   }
   if (changed) notifyDataChanges();

@@ -1,8 +1,9 @@
 "use client";
+import { DtImage } from "@/src/components/ui/dt-image";
 
 import { useMemo, useState, useEffect } from "react";
 import { DashboardShell } from "@/src/components/dt-sidebar";
-import { LayoutDashboard, Package, Users, DollarSign, Bell, MessageSquare, Settings, Sun, Moon, Globe, User, UserPlus, Camera, CreditCard, Plus, Pencil, Trash2, X, MoreHorizontal, Eye, EyeOff, Search, Download } from "lucide-react";
+import { LayoutDashboard, Package, Users, DollarSign, Bell, MessageSquare, Settings, Sun, Moon, Globe, User, Camera, CreditCard, Plus, Pencil, Trash2, X, MoreHorizontal, Eye, EyeOff, Search, Download } from "lucide-react";
 import { Card, CardContent } from "@/src/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/src/components/ui/table";
 import { Badge } from "@/src/components/ui/badge";
@@ -11,16 +12,17 @@ import { Input } from "@/src/components/ui/input";
 import { Label } from "@/src/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/src/components/ui/select";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/src/components/ui/dropdown-menu";
-import { getAllPacks, hidePack, unhidePack, isPackHidden, loadSubscriptionPlans, getSubscriptionPlans, saveSubscriptionPlan, updateSubscriptionPlan, removeSubscriptionPlan, loadSavedReservations, getAllReservations, type SubscriptionPlan } from "@/src/lib/njangui-data";
+import { COMMISSION_RATE, getAllPacks, hidePack, unhidePack, isPackHidden, loadSubscriptionPlans, getSubscriptionPlans, saveSubscriptionPlan, updateSubscriptionPlan, removeSubscriptionPlan, loadSavedReservations, getAllReservations, type SubscriptionPlan } from "@/src/lib/njangui-data";
 import { useOffersLoader } from "@/src/hooks/use-offers-loader";
 import { LineChart, Line, XAxis, YAxis, ResponsiveContainer, Tooltip, BarChart, Bar } from "recharts";
 import { useAuth } from "@/src/lib/auth-context";
-import { getAllUsers, isAccountActive, setUserAccountStatus, type DtUser, type UserRole } from "@/src/lib/auth-store";
+import { applyServerUser, getAllUsers, isAccountActive, USERS_CHANGE_EVENT, type DtUser, type UserRole } from "@/src/lib/auth-store";
 import { loadSavedMessages, getAllMessages } from "@/src/lib/njangui-data";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { DtMessenger } from "@/src/components/dt-messenger";
 import { useLang } from "@/src/lib/lang";
+import { useTheme } from "@/src/lib/theme";
 import { downloadCommissionInvoicePdf } from "@/src/lib/pdf-documents";
 
 const itemDefs = [
@@ -29,7 +31,6 @@ const itemDefs = [
   { key: "partners", labelKey: "sidebar_partners_admin", icon: Users },
   { key: "subscriptions", labelKey: "sidebar_subscriptions_admin", icon: CreditCard },
   { key: "finance", labelKey: "sidebar_finance_admin", icon: DollarSign },
-  { key: "manual", labelKey: "sidebar_manual_admin", icon: UserPlus },
   { key: "notifications", labelKey: "sidebar_notif_admin", icon: Bell },
   { key: "messages", labelKey: "sidebar_messages", icon: MessageSquare },
   { key: "profile", labelKey: "sidebar_profile", icon: User },
@@ -38,52 +39,14 @@ const itemDefs = [
 
 const PARTNER_ROLES: UserRole[] = ["agency", "hotel", "agence-voyages", "guide"];
 
-export default function AdminDashboard() {
-  useOffersLoader();
-  const [active, setActive] = useState("overview");
-  const { user, updateProfile } = useAuth();
-  const router = useRouter();
-  const [isDark, setIsDark] = useState(false);
-  const { t, lang, setLang } = useLang();
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
-  const [phone, setPhone] = useState("");
+/** Formulaire de profil isolé : l'état local est initialisé depuis la session,
+ * puis remonté par `key` quand le serveur fournit un profil différent. */
+function AdminProfileCard({ user, t }: { user: DtUser | null; t: (key: string) => string }) {
+  const { updateProfile } = useAuth();
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
-  const [packSearch, setPackSearch] = useState("");
-  const [packCategory, setPackCategory] = useState("all");
-  const [partnerSearch, setPartnerSearch] = useState("");
-  const [partnerTypeFilter, setPartnerTypeFilter] = useState("all");
-  const [partnerStatusFilter, setPartnerStatusFilter] = useState("all");
-  const [partnerCityFilter, setPartnerCityFilter] = useState("all");
-  const emptyPlanForm = { label: "", price: "", period: "", publications: "", popular: false, save: "", published: true };
-  const [plans, setPlans] = useState<SubscriptionPlan[]>(getSubscriptionPlans());
-  const [planModalOpen, setPlanModalOpen] = useState(false);
-  const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
-  const [planForm, setPlanForm] = useState(emptyPlanForm);
-  const [partnerUsers, setPartnerUsers] = useState<DtUser[]>([]);
-  const [reservations, setReservations] = useState(getAllReservations());
-  const [messages, setMessages] = useState(getAllMessages());
-
-  useEffect(() => {
-    if (!user || user.role !== "admin") {
-      router.replace("/auth");
-      return;
-    }
-    setIsDark(document.documentElement.classList.contains("dark"));
-    setFirstName(user.firstName ?? "");
-    setLastName(user.lastName ?? "");
-    setPhone(user.phone ?? "");
-  }, [user, router]);
-
-  useEffect(() => {
-    if (!user || user.role !== "admin") return;
-    loadSubscriptionPlans().then(() => setPlans([...getSubscriptionPlans()]));
-    setPartnerUsers(getAllUsers().filter((u) => PARTNER_ROLES.includes(u.role)));
-    Promise.all([loadSavedReservations(), loadSavedMessages()]).then(() => {
-      setReservations(getAllReservations());
-      setMessages(getAllMessages());
-    });
-  }, [user]);
+  const [firstName, setFirstName] = useState(user?.firstName ?? "");
+  const [lastName, setLastName] = useState(user?.lastName ?? "");
+  const [phone, setPhone] = useState(user?.phone ?? "");
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -96,22 +59,133 @@ export default function AdminDashboard() {
       const res = await fetch("/api/upload", { method: "POST", body: fd });
       const data = await res.json();
       if (data.url) {
-        updateProfile({ avatar: data.url });
+        await updateProfile({ avatar: data.url });
         toast.success(t("profile_photo_updated"));
       } else {
         toast.error(t("modal_offer_upload_failed"));
       }
     } catch {
       toast.error(t("modal_offer_upload_failed"));
+    } finally {
+      setUploadingAvatar(false);
+      e.target.value = "";
     }
-    setUploadingAvatar(false);
-    e.target.value = "";
   };
 
-  const handleSaveProfile = () => {
-    const updated = updateProfile({ firstName, lastName, phone });
+  const handleSaveProfile = async () => {
+    const updated = await updateProfile({ firstName, lastName, phone });
     if (updated) toast.success(t("profile_updated"));
   };
+
+  return (
+    <Card>
+      <CardContent className="p-6 space-y-4 max-w-xl">
+        <div className="flex items-center gap-4 mb-2">
+          <label className="relative shrink-0 cursor-pointer" title={t("profile_photo_hint")}>
+            {user?.avatar ? (
+              <DtImage src={user.avatar} alt="" className="h-16 w-16 rounded-full object-cover border-2 border-brand/20" />
+            ) : (
+              <div className="h-16 w-16 rounded-full bg-brand/10 flex items-center justify-center text-brand text-xl font-bold">
+                {(user?.firstName?.[0] ?? "") + (user?.lastName?.[0] ?? "")}
+              </div>
+            )}
+            <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-brand text-white ring-2 ring-background">
+              <Camera size={13} />
+            </span>
+            <input type="file" accept="image/*" className="hidden" onChange={handleAvatarUpload} disabled={uploadingAvatar} />
+          </label>
+          <div>
+            <h3 className="font-bold text-foreground text-lg">{t("profile_admin_heading")}</h3>
+            <p className="text-xs text-muted-foreground">
+              {uploadingAvatar ? t("modal_offer_uploading") : t("profile_photo_hint")}
+            </p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div><Label htmlFor="dashboardadminpage-firstnamefield">{t("first_name_field")}</Label><Input id="dashboardadminpage-firstnamefield" value={firstName} onChange={(e) => setFirstName(e.target.value)} /></div>
+          <div><Label htmlFor="dashboardadminpage-lastnamefield">{t("last_name_field")}</Label><Input id="dashboardadminpage-lastnamefield" value={lastName} onChange={(e) => setLastName(e.target.value)} /></div>
+        </div>
+        <div><Label htmlFor="dashboardadminpage-emailfield">{t("email_field")}</Label><Input id="dashboardadminpage-emailfield" defaultValue={user?.email} disabled className="opacity-60" /></div>
+        <div><Label htmlFor="dashboardadminpage-phonefield">{t("phone_field")}</Label><Input id="dashboardadminpage-phonefield" value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
+        <Button className="bg-brand hover:bg-brand-dark" onClick={handleSaveProfile}>{t("save_changes_btn")}</Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+export default function AdminDashboard() {
+  useOffersLoader();
+  const [active, setActive] = useState("overview");
+  const { user, loading } = useAuth();
+  const router = useRouter();
+  const { t, lang, setLang } = useLang();
+  const { isDark, toggleTheme } = useTheme();
+  const [packSearch, setPackSearch] = useState("");
+  const [packCategory, setPackCategory] = useState("all");
+  const [partnerSearch, setPartnerSearch] = useState("");
+  const [partnerTypeFilter, setPartnerTypeFilter] = useState("all");
+  const [partnerStatusFilter, setPartnerStatusFilter] = useState("all");
+  const [partnerCityFilter, setPartnerCityFilter] = useState("all");
+  const emptyPlanForm = { label: "", price: "", period: "", publications: "", popular: false, save: "", published: true };
+  const [plans, setPlans] = useState<SubscriptionPlan[]>(getSubscriptionPlans());
+  const [planModalOpen, setPlanModalOpen] = useState(false);
+  const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
+  const [planForm, setPlanForm] = useState(emptyPlanForm);
+  // L'annuaire complet est la source des KPIs. Le garder dans un state permet
+  // de le rafraîchir quand une inscription arrive d'un autre navigateur via
+  // `loadUsersFromServer()` (événement `njangui:users-change`).
+  const [allUsers, setAllUsers] = useState<DtUser[]>(() => getAllUsers());
+  const [reservations, setReservations] = useState(getAllReservations());
+  const [messages, setMessages] = useState(getAllMessages());
+
+  useEffect(() => {
+    if (loading) return;
+    if (!user || user.role !== "admin") {
+      router.replace("/auth");
+    }
+  }, [user, loading, router]);
+
+  useEffect(() => {
+    const syncUsers = () => {
+      const next = getAllUsers();
+      // Éviter un rendu supplémentaire quand l'annuaire n'a pas changé.
+      setAllUsers((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+    };
+    syncUsers();
+    window.addEventListener(USERS_CHANGE_EVENT, syncUsers);
+    window.addEventListener("dt-auth-change", syncUsers);
+    window.addEventListener("storage", syncUsers);
+    return () => {
+      window.removeEventListener(USERS_CHANGE_EVENT, syncUsers);
+      window.removeEventListener("dt-auth-change", syncUsers);
+      window.removeEventListener("storage", syncUsers);
+    };
+  }, []);
+
+  const partnerUsers = useMemo(
+    () => allUsers.filter((u) => PARTNER_ROLES.includes(u.role)),
+    [allUsers]
+  );
+
+  useEffect(() => {
+    if (loading || !user || user.role !== "admin") return;
+    const refreshData = () => {
+      void loadSubscriptionPlans().then(() => setPlans([...getSubscriptionPlans()]));
+      void Promise.all([loadSavedReservations(true), loadSavedMessages()]).then(() => {
+        setReservations(getAllReservations());
+        setMessages(getAllMessages());
+      });
+    };
+    refreshData();
+    // Une réservation ou un message créé ailleurs doit apparaître dès le
+    // retour sur l'onglet, sans attendre un rechargement complet de la page.
+    window.addEventListener("focus", refreshData);
+    window.addEventListener("storage", refreshData);
+    return () => {
+      window.removeEventListener("focus", refreshData);
+      window.removeEventListener("storage", refreshData);
+    };
+  }, [user, loading]);
 
   const openCreatePlan = () => {
     setEditingPlanId(null);
@@ -180,11 +254,28 @@ export default function AdminDashboard() {
     toast.success(nextPublished ? t("subscription_plan_published_toast") : t("subscription_plan_unpublished_toast"));
   };
 
-  const handleTogglePartnerStatus = (partner: DtUser) => {
+  const handleTogglePartnerStatus = async (partner: DtUser) => {
     const nextStatus = isAccountActive(partner) ? "suspended" : "active";
-    const updated = setUserAccountStatus(partner.id, nextStatus);
-    if (!updated) return;
-    setPartnerUsers((prev) => prev.map((p) => (p.id === partner.id ? updated : p)));
+    let updated: DtUser | null = null;
+    try {
+      const res = await fetch(`/api/admin/users/${encodeURIComponent(partner.id)}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { user?: DtUser };
+        if (data.user) updated = applyServerUser(data.user);
+      }
+    } catch {
+      updated = null;
+    }
+    if (!updated) {
+      toast.error(t("error_occurred"));
+      return;
+    }
+    setAllUsers((prev) => prev.map((p) => (p.id === partner.id ? updated! : p)));
     const name = partner.companyName || `${partner.firstName} ${partner.lastName}`.trim() || partner.email;
     toast.success(
       nextStatus === "suspended"
@@ -193,23 +284,19 @@ export default function AdminDashboard() {
     );
   };
 
-  const toggleTheme = () => {
-    const next = !isDark;
-    setIsDark(next);
-    document.documentElement.classList.toggle("dark", next);
-  };
-
   const items = itemDefs.map((d) => ({ ...d, label: t(d.labelKey) }));
-  const allPacks = getAllPacks();
+  // Certaines offres historiques portent des champs `city` / `destination` non typés.
+  type AdminPack = ReturnType<typeof getAllPacks>[number] & { city?: string; destination?: string };
+  const allPacks = getAllPacks() as AdminPack[];
   const packCategories = useMemo(
-    () => Array.from(new Set(allPacks.map((p: any) => String(p.category ?? "").trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b)),
+    () => Array.from(new Set(allPacks.map((p) => String(p.category ?? "").trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b)),
     [allPacks]
   );
   const filteredPacks = useMemo(() => {
     const normalize = (value: string) =>
       value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
     const q = normalize(packSearch);
-    return allPacks.filter((p: any) => {
+    return allPacks.filter((p) => {
       const matchCategory = packCategory === "all" || p.category === packCategory;
       if (!matchCategory) return false;
       if (!q) return true;
@@ -238,7 +325,7 @@ export default function AdminDashboard() {
   const partnerCities = Array.from(new Set(partnerUsers.map((p) => p.city).filter(Boolean))).sort();
   const activeReservations = reservations.filter((r) => r.status === "Confirmée" || r.status === "Terminée");
   const revenue = activeReservations.reduce((sum, r) => sum + (r.totalPrice || 0), 0);
-  const commissions = Math.round(revenue * 0.1);
+  const commissions = Math.round(revenue * COMMISSION_RATE);
   const now = new Date();
   const currentMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const previousMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
@@ -264,7 +351,7 @@ export default function AdminDashboard() {
     .reduce((sum, r) => sum + (r.totalPrice || 0), 0);
   const kpis = [
     { label: lang === "en" ? "Active partners" : "Partenaires actifs", value: String(partnerUsers.filter(isAccountActive).length), trend: `${partnerUsers.length} ${lang === "en" ? "total" : "au total"}`, target: "partners" },
-    { label: lang === "en" ? "Registered tourists" : "Touristes inscrits", value: String(getAllUsers().filter((u) => u.role === "tourist").length), trend: lang === "en" ? "Current accounts" : "Comptes enregistrés", target: "partners" },
+    { label: lang === "en" ? "Registered tourists" : "Touristes inscrits", value: String(allUsers.filter((u) => u.role === "tourist").length), trend: lang === "en" ? "Current accounts" : "Comptes enregistrés", target: "partners" },
     { label: lang === "en" ? "Bookings this month" : "Réservations ce mois", value: String(monthReservations), trend: compareMonths(monthReservations, previousMonthReservations.length), target: "finance" },
     { label: lang === "en" ? "Booking volume (FCFA)" : "Volume des réservations (FCFA)", value: revenue.toLocaleString(), trend: `${lang === "en" ? "This month" : "Ce mois-ci"} : ${monthRevenue.toLocaleString()} FCFA · ${compareMonths(monthRevenue, previousMonthRevenue)}`, target: "finance" },
   ];
@@ -273,10 +360,16 @@ export default function AdminDashboard() {
     const items = activeReservations.filter((r) => { const d = new Date(r.createdAt); return d.getMonth() === date.getMonth() && d.getFullYear() === date.getFullYear(); });
     return { mois: date.toLocaleDateString(lang === "fr" ? "fr-FR" : "en-US", { month: "short" }), revenus: items.reduce((s, r) => s + r.totalPrice, 0) / 1000000, reservations: items.length };
   });
+  // Un message `read: false` envoyé PAR l'admin est en attente de lecture chez
+  // son destinataire : il ne doit pas être compté comme « à traiter » pour
+  // l'admin. Seuls les messages reçus et non encore lus par la session comptent.
+  const unreadMessages = messages.filter(
+    (m) => !!user && m.receiverId === user.id && !m.read
+  );
   const notifications = [
     ...reservations.filter((r) => r.status === "En attente").map((r) => ({ id: `booking-${r.ref}`, msg: `${lang === "en" ? "Booking awaiting confirmation" : "Réservation en attente de confirmation"} : ${r.packName} (${r.ref})`, level: "warn" })),
     ...partnerUsers.filter((p) => !p.verified).map((p) => ({ id: `partner-${p.id}`, msg: `${lang === "en" ? "Partner awaiting verification" : "Partenaire à vérifier"} : ${p.companyName || `${p.firstName} ${p.lastName}`}`, level: "info" })),
-    ...messages.filter((m) => !m.read).map((m) => ({ id: `message-${m.id}`, msg: `${lang === "en" ? "Unread message" : "Message non lu"} : ${m.text}`, level: "info" })),
+    ...unreadMessages.map((m) => ({ id: `message-${m.id}`, msg: `${lang === "en" ? "Unread message" : "Message non lu"} : ${m.text}`, level: "info" })),
   ];
   const downloadFinanceCsv = () => {
     const rows = [["Référence", "Offre", "Statut", "Date", "Montant FCFA"], ...activeReservations.map((r) => [r.ref, r.packName, r.status, r.createdAt, String(r.totalPrice)])];
@@ -289,7 +382,7 @@ export default function AdminDashboard() {
   const handleDownloadFinanceInvoice = async () => {
     try {
       await downloadCommissionInvoicePdf(
-        { revenue: 62400000, commissions: 8100000, toPay: 3600000 },
+        { revenue, commissions, toPay: revenue - commissions },
         lang,
       );
       toast.success(t("pdf_generated_admin"));
@@ -306,19 +399,19 @@ export default function AdminDashboard() {
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div><h3 className="font-bold">{lang === "en" ? "Needs your attention" : "À traiter en priorité"}</h3><p className="text-sm text-muted-foreground mt-1">{lang === "en" ? "Open pending bookings, partner reviews and unread messages." : "Accédez aux réservations en attente, partenaires à vérifier et messages non lus."}</p></div>
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" onClick={() => setActive("notifications")}>{lang === "en" ? "Alerts" : "Alertes"}<Badge className="ml-2 bg-[#EA580C]">{notifications.length}</Badge></Button>
+                <Button variant="outline" onClick={() => setActive("notifications")}>{lang === "en" ? "Alerts" : "Alertes"}<Badge className="ml-2 bg-brand">{notifications.length}</Badge></Button>
                 <Button variant="outline" onClick={() => setActive("partners")}>{lang === "en" ? "Review partners" : "Vérifier les partenaires"}<Badge className="ml-2">{partnerUsers.filter((p) => !p.verified).length}</Badge></Button>
-                <Button variant="outline" onClick={() => setActive("messages")}>{lang === "en" ? "Unread messages" : "Messages non lus"}<Badge className="ml-2">{messages.filter((m) => !m.read).length}</Badge></Button>
+                <Button variant="outline" onClick={() => setActive("messages")}>{lang === "en" ? "Unread messages" : "Messages non lus"}<Badge className="ml-2">{unreadMessages.length}</Badge></Button>
               </div>
             </div>
           </CardContent></Card>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {kpis.map((k) => (
-              <Card key={k.label} role="button" tabIndex={0} onClick={() => setActive(k.target)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActive(k.target); } }} className="cursor-pointer transition-shadow hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EA580C]">
+              <Card key={k.label} role="button" tabIndex={0} onClick={() => setActive(k.target)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActive(k.target); } }} className="cursor-pointer transition-shadow hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
                 <CardContent className="p-5">
                 <div className="text-xs text-muted-foreground uppercase tracking-wide">{k.label}</div>
                 <div className="text-2xl font-bold mt-1">{k.value}</div>
-                <div className="text-xs text-[#EA580C] font-semibold mt-1">{k.trend}</div>
+                <div className="text-xs text-brand font-semibold mt-1">{k.trend}</div>
               </CardContent></Card>
             ))}
           </div>
@@ -328,7 +421,7 @@ export default function AdminDashboard() {
               <ResponsiveContainer width="100%" height={240}>
                 <LineChart data={monthData}>
                   <XAxis dataKey="mois" /><YAxis /><Tooltip />
-                  <Line type="monotone" dataKey="revenus" stroke="#EA580C" strokeWidth={3} />
+                  <Line type="monotone" dataKey="revenus" stroke="hsl(var(--brand))" strokeWidth={3} />
                 </LineChart>
               </ResponsiveContainer>
             </CardContent></Card>
@@ -337,7 +430,7 @@ export default function AdminDashboard() {
               <ResponsiveContainer width="100%" height={240}>
                 <BarChart data={monthData}>
                   <XAxis dataKey="mois" /><YAxis /><Tooltip />
-                  <Bar dataKey="reservations" fill="#EA580C" radius={[6,6,0,0]} />
+                  <Bar dataKey="reservations" fill="hsl(var(--brand))" radius={[6,6,0,0]} />
                 </BarChart>
               </ResponsiveContainer>
             </CardContent></Card>
@@ -356,9 +449,9 @@ export default function AdminDashboard() {
               </div>
             </CardContent></Card>
             <Card><CardContent className="p-5">
-              <div className="flex items-center justify-between mb-3"><h3 className="font-bold">{lang === "en" ? "Commission estimate" : "Estimation des commissions"}</h3><DollarSign size={18} className="text-[#EA580C]" /></div>
+              <div className="flex items-center justify-between mb-3"><h3 className="font-bold">{lang === "en" ? "Commission estimate" : "Estimation des commissions"}</h3><DollarSign size={18} className="text-brand" /></div>
               <div className="text-2xl font-bold">{commissions.toLocaleString()} FCFA</div>
-              <p className="text-sm text-muted-foreground mt-1">{lang === "en" ? "Estimated at 10% of confirmed and completed booking volume." : "Estimée à 10 % du volume des réservations confirmées et terminées."}</p>
+              <p className="text-sm text-muted-foreground mt-1">{lang === "en" ? `Estimated at ${Math.round(COMMISSION_RATE * 100)}% of confirmed and completed booking volume.` : `Estimée à ${Math.round(COMMISSION_RATE * 100)} % du volume des réservations confirmées et terminées.`}</p>
               <Button variant="outline" size="sm" className="mt-4" onClick={() => setActive("finance")}>{lang === "en" ? "Open finance" : "Ouvrir les finances"}</Button>
             </CardContent></Card>
           </div>
@@ -415,7 +508,7 @@ export default function AdminDashboard() {
                   </TableCell>
                 </TableRow>
               ) : (
-                filteredPacks.map((p: any) => {
+                filteredPacks.map((p) => {
                 const hidden = isPackHidden(p.id);
                 return (
                   <TableRow key={p.id} className={hidden ? "opacity-50" : ""}>
@@ -527,8 +620,8 @@ export default function AdminDashboard() {
                         <Button
                           size="sm"
                           variant={active ? "outline" : "default"}
-                          className={!active ? "bg-[#EA580C] hover:bg-[#C2410C]" : ""}
-                          onClick={() => handleTogglePartnerStatus(p)}
+                          className={!active ? "bg-brand hover:bg-brand-dark" : ""}
+                          onClick={() => void handleTogglePartnerStatus(p)}
                         >
                           {active ? t("deactivate_btn") : t("activate_btn")}
                         </Button>
@@ -553,7 +646,7 @@ export default function AdminDashboard() {
                     <p className="text-sm text-muted-foreground mt-1">{t("admin_subscriptions_desc")}</p>
                   )}
                 </div>
-                <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={openCreatePlan}>
+                <Button className="bg-brand hover:bg-brand-dark" onClick={openCreatePlan}>
                   <Plus size={16} className="mr-1" /> {t("add_subscription_plan")}
                 </Button>
               </div>
@@ -577,7 +670,7 @@ export default function AdminDashboard() {
                         <TableCell className="font-semibold">
                           <div className="flex items-center gap-2">
                             {p.label}
-                            {p.popular && <Badge className="bg-[#EA580C]/10 text-[#EA580C]">{t("recommended")}</Badge>}
+                            {p.popular && <Badge className="bg-brand/10 text-brand">{t("recommended")}</Badge>}
                           </div>
                         </TableCell>
                         <TableCell>{p.price.toLocaleString()} {t("fcfa")}</TableCell>
@@ -630,32 +723,32 @@ export default function AdminDashboard() {
                   <h4 className="font-bold text-foreground">
                     {editingPlanId ? t("edit_subscription_plan") : t("add_subscription_plan")}
                   </h4>
-                  <Button size="icon" variant="ghost" onClick={() => { setPlanModalOpen(false); setEditingPlanId(null); }}>
+                  <Button size="icon" variant="ghost" aria-label={t("modal_close")} onClick={() => { setPlanModalOpen(false); setEditingPlanId(null); }}>
                     <X size={16} />
                   </Button>
                 </div>
                 <div className="p-4 space-y-4">
                   <div>
-                    <Label>{t("plan_label_field")}</Label>
-                    <Input value={planForm.label} onChange={(e) => setPlanForm({ ...planForm, label: e.target.value })} />
+                    <Label htmlFor="dashboardadminpage-planlabelfield">{t("plan_label_field")}</Label>
+                    <Input id="dashboardadminpage-planlabelfield" value={planForm.label} onChange={(e) => setPlanForm({ ...planForm, label: e.target.value })} />
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <Label>{t("plan_price_field")}</Label>
-                      <Input type="number" min={0} value={planForm.price} onChange={(e) => setPlanForm({ ...planForm, price: e.target.value })} />
+                      <Label htmlFor="dashboardadminpage-planpricefield">{t("plan_price_field")}</Label>
+                      <Input id="dashboardadminpage-planpricefield" type="number" min={0} value={planForm.price} onChange={(e) => setPlanForm({ ...planForm, price: e.target.value })} />
                     </div>
                     <div>
-                      <Label>{t("plan_publications_field")}</Label>
-                      <Input type="number" min={0} value={planForm.publications} onChange={(e) => setPlanForm({ ...planForm, publications: e.target.value })} />
+                      <Label htmlFor="dashboardadminpage-planpublicationsfield">{t("plan_publications_field")}</Label>
+                      <Input id="dashboardadminpage-planpublicationsfield" type="number" min={0} value={planForm.publications} onChange={(e) => setPlanForm({ ...planForm, publications: e.target.value })} />
                     </div>
                   </div>
                   <div>
-                    <Label>{t("plan_period_field")}</Label>
-                    <Input value={planForm.period} onChange={(e) => setPlanForm({ ...planForm, period: e.target.value })} />
+                    <Label htmlFor="dashboardadminpage-planperiodfield">{t("plan_period_field")}</Label>
+                    <Input id="dashboardadminpage-planperiodfield" value={planForm.period} onChange={(e) => setPlanForm({ ...planForm, period: e.target.value })} />
                   </div>
                   <div>
-                    <Label>{t("plan_save_field")}</Label>
-                    <Input value={planForm.save} placeholder={t("plan_save_placeholder")} onChange={(e) => setPlanForm({ ...planForm, save: e.target.value })} />
+                    <Label htmlFor="dashboardadminpage-plansavefield">{t("plan_save_field")}</Label>
+                    <Input id="dashboardadminpage-plansavefield" value={planForm.save} placeholder={t("plan_save_placeholder")} onChange={(e) => setPlanForm({ ...planForm, save: e.target.value })} />
                   </div>
                   <label className="flex items-center gap-2 text-sm">
                     <input
@@ -678,7 +771,7 @@ export default function AdminDashboard() {
                   <Button variant="outline" onClick={() => { setPlanModalOpen(false); setEditingPlanId(null); }}>
                     {t("cancel_btn")}
                   </Button>
-                  <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={handleSavePlan}>
+                  <Button className="bg-brand hover:bg-brand-dark" onClick={handleSavePlan}>
                     {t("save_btn")}
                   </Button>
                 </div>
@@ -692,24 +785,14 @@ export default function AdminDashboard() {
         <Card><CardContent className="p-5">
           <h3 className="font-bold mb-3">{t("finance_heading")}</h3>
           <div className="grid sm:grid-cols-3 gap-4 mb-6">
-            <div className="p-4 rounded-lg bg-[#EA580C]/10"><div className="text-xs text-muted-foreground">{t("finance_revenue")}</div><div className="text-xl font-bold text-[#EA580C]">{revenue.toLocaleString()} {t("fcfa")}</div></div>
-            <div className="p-4 rounded-lg bg-[#EA580C]/10"><div className="text-xs text-muted-foreground">{t("finance_commissions")}</div><div className="text-xl font-bold text-[#EA580C]">{commissions.toLocaleString()} {t("fcfa")}</div></div>
-            <div className="p-4 rounded-lg bg-[#EA580C]/20"><div className="text-xs text-muted-foreground">{t("finance_to_pay")}</div><div className="text-xl font-bold">{(revenue - commissions).toLocaleString()} {t("fcfa")}</div></div>
+            <div className="p-4 rounded-lg bg-brand/10"><div className="text-xs text-muted-foreground">{t("finance_revenue")}</div><div className="text-xl font-bold text-brand">{revenue.toLocaleString()} {t("fcfa")}</div></div>
+            <div className="p-4 rounded-lg bg-brand/10"><div className="text-xs text-muted-foreground">{t("finance_commissions")}</div><div className="text-xl font-bold text-brand">{commissions.toLocaleString()} {t("fcfa")}</div></div>
+            <div className="p-4 rounded-lg bg-brand/20"><div className="text-xs text-muted-foreground">{t("finance_to_pay")}</div><div className="text-xl font-bold">{(revenue - commissions).toLocaleString()} {t("fcfa")}</div></div>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={downloadFinanceCsv}><Download size={16} className="mr-2" />{lang === "en" ? "Export financial report (CSV)" : "Exporter le rapport financier (CSV)"}</Button>
-            <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={handleDownloadFinanceInvoice}>{t("edit_pdf_btn")}</Button>
+            <Button className="bg-brand hover:bg-brand-dark" onClick={downloadFinanceCsv}><Download size={16} className="mr-2" />{lang === "en" ? "Export financial report (CSV)" : "Exporter le rapport financier (CSV)"}</Button>
+            <Button className="bg-brand hover:bg-brand-dark" onClick={handleDownloadFinanceInvoice}>{t("edit_pdf_btn")}</Button>
           </div>
-        </CardContent></Card>
-      )}
-
-      {active === "manual" && (
-        <Card><CardContent className="p-6 max-w-xl space-y-3">
-          <h3 className="font-bold mb-2">{t("manual_heading")}</h3>
-          <div className="grid grid-cols-2 gap-3"><div><Label>{t("manual_first_name")}</Label><Input /></div><div><Label>{t("manual_last_name")}</Label><Input /></div></div>
-          <div><Label>{t("manual_phone")}</Label><Input /></div>
-          <div><Label>{t("manual_pack")}</Label><Input placeholder={t("manual_pack_placeholder")} /></div>
-          <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={() => toast.success(t("manual_registered"))}>{t("manual_register_btn")}</Button>
         </CardContent></Card>
       )}
 
@@ -725,38 +808,11 @@ export default function AdminDashboard() {
       )}
 
       {active === "profile" && (
-        <Card>
-          <CardContent className="p-6 space-y-4 max-w-xl">
-            <div className="flex items-center gap-4 mb-2">
-              <label className="relative shrink-0 cursor-pointer" title={t("profile_photo_hint")}>
-                {user?.avatar ? (
-                  <img src={user.avatar} alt="" className="h-16 w-16 rounded-full object-cover border-2 border-[#EA580C]/20" />
-                ) : (
-                  <div className="h-16 w-16 rounded-full bg-[#EA580C]/10 flex items-center justify-center text-[#EA580C] text-xl font-bold">
-                    {(user?.firstName?.[0] ?? "") + (user?.lastName?.[0] ?? "")}
-                  </div>
-                )}
-                <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-[#EA580C] text-white ring-2 ring-background">
-                  <Camera size={13} />
-                </span>
-                <input type="file" accept="image/*" className="hidden" onChange={handleAvatarUpload} disabled={uploadingAvatar} />
-              </label>
-              <div>
-                <h3 className="font-bold text-foreground text-lg">{t("profile_admin_heading")}</h3>
-                <p className="text-xs text-muted-foreground">
-                  {uploadingAvatar ? t("modal_offer_uploading") : t("profile_photo_hint")}
-                </p>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div><Label>{t("first_name_field")}</Label><Input value={firstName} onChange={(e) => setFirstName(e.target.value)} /></div>
-              <div><Label>{t("last_name_field")}</Label><Input value={lastName} onChange={(e) => setLastName(e.target.value)} /></div>
-            </div>
-            <div><Label>{t("email_field")}</Label><Input defaultValue={user?.email} disabled className="opacity-60" /></div>
-            <div><Label>{t("phone_field")}</Label><Input value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
-            <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={handleSaveProfile}>{t("save_changes_btn")}</Button>
-          </CardContent>
-        </Card>
+        <AdminProfileCard
+          key={user ? `${user.id}:${user.firstName}:${user.lastName}:${user.phone}:${user.avatar ?? ""}` : "guest"}
+          user={user}
+          t={t}
+        />
       )}
 
       {active === "settings" && (
@@ -766,7 +822,7 @@ export default function AdminDashboard() {
             <div className="space-y-4">
               <div className="flex items-center justify-between p-4 border rounded-lg">
                 <div className="flex items-center gap-3">
-                  {isDark ? <Moon size={20} className="text-[#EA580C]" /> : <Sun size={20} className="text-[#EA580C]" />}
+                  {isDark ? <Moon size={20} className="text-brand" /> : <Sun size={20} className="text-brand" />}
                   <div>
                     <div className="font-semibold text-foreground">{isDark ? t("dark_mode_setting") : t("light_mode_setting")}</div>
                     <div className="text-xs text-muted-foreground">{t("change_appearance")}</div>
@@ -778,7 +834,7 @@ export default function AdminDashboard() {
               </div>
               <div className="flex items-center justify-between p-4 border rounded-lg">
                 <div className="flex items-center gap-3">
-                  <Globe size={20} className="text-[#EA580C]" />
+                  <Globe size={20} className="text-brand" />
                   <div>
                     <div className="font-semibold text-foreground">{t("language_label")}</div>
                     <div className="text-xs text-muted-foreground">{t("current_language")} {t("lang_name")}</div>

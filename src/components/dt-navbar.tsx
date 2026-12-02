@@ -1,4 +1,5 @@
 "use client";
+import { DtImage } from "@/src/components/ui/dt-image";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import { useState } from "react";
@@ -51,7 +52,7 @@ export function DtNavbar() {
 
           {/* Logo */}
           <Link href="/" className="flex items-center gap-2 flex-shrink-0">
-            <img src="/Logo-Réseau.png" alt="Njangui" className="h-9 w-auto" />
+            <DtImage width={36} height={36} src="/Logo-Réseau.png" alt="Njangui" className="h-9" />
             <span className="text-xl font-bold text-foreground">NJANGUI</span>
           </Link>
 
@@ -64,13 +65,13 @@ export function DtNavbar() {
                 className={cn(
                   "relative px-4 py-2 rounded-lg text-sm font-semibold transition-all duration-200",
                   isActive(link.href)
-                    ? "text-[#EA580C] dark:text-orange-400 bg-primary/8"
-                    : "text-muted-foreground hover:text-[#EA580C] dark:hover:text-orange-400 hover:bg-accent"
+                    ? "text-brand dark:text-orange-400 bg-primary/8"
+                    : "text-muted-foreground hover:text-brand dark:hover:text-orange-400 hover:bg-accent"
                 )}
               >
                 {t(link.label)}
                 {isActive(link.href) && (
-                  <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-5 h-0.5 bg-[#EA580C] dark:bg-orange-400 rounded-full" />
+                  <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-5 h-0.5 bg-brand dark:bg-orange-400 rounded-full" />
                 )}
               </Link>
             ))}
@@ -87,14 +88,14 @@ export function DtNavbar() {
               <>
                 <div className="flex items-center gap-2 text-sm">
                   {user.avatar ? (
-                    <img
+                    <DtImage
                       src={user.avatar}
                       alt={user.firstName}
                       className="w-8 h-8 rounded-full object-cover border-2 border-primary/20"
                     />
                   ) : (
                     <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center">
-                      <User size={15} className="text-[#EA580C] dark:text-orange-400" />
+                      <User size={15} className="text-brand dark:text-orange-400" />
                     </div>
                   )}
                   <div className="leading-tight">
@@ -133,7 +134,7 @@ export function DtNavbar() {
                 </Button>
                 <Button
                   size="sm"
-                  className="bg-[#EA580C] hover:bg-[#C2410C] gap-1.5"
+                  className="bg-brand hover:bg-brand-dark gap-1.5"
                   onClick={() => router.push("/auth?tab=signup")}
                 >
                   {t("signup")}
@@ -159,12 +160,12 @@ export function DtNavbar() {
                 className={cn(
                   "flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold transition-all",
                   isActive(link.href)
-                    ? "text-[#EA580C] dark:text-orange-400 bg-primary/8 font-bold"
-                    : "text-muted-foreground hover:text-[#EA580C] dark:hover:text-orange-400 hover:bg-accent"
+                    ? "text-brand dark:text-orange-400 bg-primary/8 font-bold"
+                    : "text-muted-foreground hover:text-brand dark:hover:text-orange-400 hover:bg-accent"
                 )}
               >
                 {isActive(link.href) && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#EA580C] dark:bg-orange-400" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-brand dark:bg-orange-400" />
                 )}
                 {t(link.label)}
               </Link>
@@ -189,14 +190,14 @@ export function DtNavbar() {
               ) : (
                 <>
                   <Button
-                    className="w-full bg-[#EA580C] hover:bg-[#C2410C]"
+                    className="w-full bg-brand hover:bg-brand-dark"
                     onClick={() => { setOpen(false); router.push("/auth"); }}
                   >
                     {t("login")}
                   </Button>
                   <Button
                     variant="outline"
-                    className="w-full border-[#EA580C] text-[#EA580C]"
+                    className="w-full border-brand text-brand"
                     onClick={() => { setOpen(false); router.push("/auth?tab=signup"); }}
                   >
                     {t("signup")}
@@ -214,12 +215,12 @@ export function DtNavbar() {
 export function DtFooter() {
   const { t } = useLang();
   return (
-    <footer className="bg-[#9A3412] dark:bg-card text-white py-12">
+    <footer className="bg-brand-darker dark:bg-card text-white py-12">
       <div className="max-w-7xl mx-auto px-5">
         <div className="grid md:grid-cols-4 gap-8 mb-8">
           <div>
             <div className="text-2xl font-bold mb-3 flex items-center gap-2">
-              <img src="/Logo-Réseau.png" alt="Njangui" className="h-8 w-auto inline-block" />
+              <DtImage width={32} height={32} src="/Logo-Réseau.png" alt="Njangui" className="h-8 inline-block" />
               <span>NJANGUI</span>
             </div>
             <p className="text-white/60 text-sm">{t("footer_desc")}</p>

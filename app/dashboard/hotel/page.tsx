@@ -1,4 +1,5 @@
 "use client";
+import { DtImage } from "@/src/components/ui/dt-image";
 
 import { useState, useEffect, useMemo } from "react";
 import { DashboardShell } from "@/src/components/dt-sidebar";
@@ -11,6 +12,7 @@ import { Badge } from "@/src/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/src/components/ui/table";
 import { ROOMS } from "@/src/lib/njangui-data";
 import { useAuth } from "@/src/lib/auth-context";
+import { type DtUser } from "@/src/lib/auth-store";
 import { toast } from "sonner";
 import { useLang } from "@/src/lib/lang";
 import { useRouter } from "next/navigation";
@@ -54,13 +56,79 @@ const STATUS_KEY: Record<ReservationStatus, string> = {
 
 const EMPTY_FORM = { type: "", capacity: "", price: "", count: "" };
 
+/** Profil hôtelier : état local initialisé depuis la session, remonté par `key`. */
+function HotelProfileCard({ user, t }: { user: DtUser | null; t: (key: string) => string }) {
+  const { updateProfile } = useAuth();
+  const [companyName, setCompanyName] = useState(user?.companyName ?? "");
+  const [phone, setPhone] = useState(user?.phone ?? "");
+  const [city, setCity] = useState(user?.city ?? "");
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+
+  const handleSave = async () => {
+    const updated = await updateProfile({ companyName, phone, city });
+    if (updated) { toast.success(t("profile_updated_hotel")); }
+  };
+
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingAvatar(true);
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("agency", user?.companyName ?? user?.firstName ?? "hotel");
+    try {
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      const data = await res.json();
+      if (data.url) {
+        await updateProfile({ avatar: data.url });
+        toast.success(t("profile_photo_updated"));
+      } else {
+        toast.error(t("modal_offer_upload_failed"));
+      }
+    } catch {
+      toast.error(t("modal_offer_upload_failed"));
+    }
+    setUploadingAvatar(false);
+    e.target.value = "";
+  };
+
+  return (
+    <Card>
+      <CardContent className="p-6 space-y-4 max-w-xl">
+        <div className="flex items-center gap-4 mb-2">
+          <label className="relative shrink-0 cursor-pointer" title={t("profile_photo_hint")}>
+            {user?.avatar ? (
+              <DtImage src={user.avatar} alt="" className="h-16 w-16 rounded-full object-cover border-2 border-brand/20" />
+            ) : (
+              <div className="h-16 w-16 rounded-full bg-brand/10 flex items-center justify-center text-brand text-xl font-bold">
+                {(user?.companyName?.[0] ?? user?.firstName?.[0] ?? "") + (user?.lastName?.[0] ?? "")}
+              </div>
+            )}
+            <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-brand text-white ring-2 ring-background">
+              <Camera size={13} />
+            </span>
+            <input type="file" accept="image/*" className="hidden" onChange={handleAvatarUpload} disabled={uploadingAvatar} />
+          </label>
+          <div>
+            <h3 className="font-bold text-foreground text-lg">{t("profile_hotel_heading")}</h3>
+            <p className="text-xs text-muted-foreground">
+              {uploadingAvatar ? t("modal_offer_uploading") : t("profile_photo_hint")}
+            </p>
+          </div>
+        </div>
+        <div><Label htmlFor="dashboardhotelpage-hotelnamelabel">{t("hotel_name_label")}</Label><Input id="dashboardhotelpage-hotelnamelabel" value={companyName} onChange={(e) => setCompanyName(e.target.value)} /></div>
+        <div><Label htmlFor="dashboardhotelpage-emailfield">{t("email_field")}</Label><Input id="dashboardhotelpage-emailfield" defaultValue={user?.email} disabled className="opacity-60" /></div>
+        <div><Label htmlFor="dashboardhotelpage-phonefield">{t("phone_field")}</Label><Input id="dashboardhotelpage-phonefield" value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
+        <div><Label htmlFor="dashboardhotelpage-citylabel">{t("city_label")}</Label><Input id="dashboardhotelpage-citylabel" value={city} onChange={(e) => setCity(e.target.value)} /></div>
+        <Button className="bg-brand hover:bg-brand-dark" onClick={handleSave}>{t("save_btn_hotel")}</Button>
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function HotelDashboard() {
   const [active, setActive] = useState("overview");
-  const { user, updateProfile } = useAuth();
-  const [companyName, setCompanyName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [city, setCity] = useState("");
-  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const { user, loading } = useAuth();
   const [rooms, setRooms] = useState<Room[]>(ROOMS.map((r) => ({ ...r })));
   const [roomModalOpen, setRoomModalOpen] = useState(false);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
@@ -79,14 +147,11 @@ export default function HotelDashboard() {
   ];
 
   useEffect(() => {
+    if (loading) return;
     if (!user || user.role !== "hotel") {
       router.replace("/auth");
-      return;
     }
-    setCompanyName(user.companyName ?? "");
-    setPhone(user.phone);
-    setCity(user.city ?? "");
-  }, [user, router]);
+  }, [user, loading, router]);
 
   // Ferme la fenêtre de modification avec la touche Échap
   useEffect(() => {
@@ -169,33 +234,7 @@ export default function HotelDashboard() {
     closeRoomModal();
   };
 
-  const handleSave = () => {
-    const updated = updateProfile({ companyName, phone, city });
-    if (updated) { toast.success(t("profile_updated_hotel")); }
-  };
 
-  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploadingAvatar(true);
-    const fd = new FormData();
-    fd.append("file", file);
-    fd.append("agency", user?.companyName ?? user?.firstName ?? "hotel");
-    try {
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const data = await res.json();
-      if (data.url) {
-        updateProfile({ avatar: data.url });
-        toast.success(t("profile_photo_updated"));
-      } else {
-        toast.error(t("modal_offer_upload_failed"));
-      }
-    } catch {
-      toast.error(t("modal_offer_upload_failed"));
-    }
-    setUploadingAvatar(false);
-    e.target.value = "";
-  };
 
   const statusBadge = (s: ReservationStatus) => (
     <Badge className={STATUS_STYLE[s]}>{t(STATUS_KEY[s])}</Badge>
@@ -215,7 +254,7 @@ export default function HotelDashboard() {
       {/* ── TABLEAU DE BORD ── */}
       {active === "overview" && (
         <div className="space-y-5">
-          <div className="bg-gradient-to-br from-[#9A3412] to-[#EA580C] rounded-2xl p-6 text-white">
+          <div className="bg-gradient-to-br from-brand-darker to-brand rounded-2xl p-6 text-white">
             <p className="text-white/60 text-sm">{t("hotel_badge")}</p>
             <h2 className="text-2xl font-bold mt-1">{user?.companyName}</h2>
             <p className="text-white/70 text-sm mt-1">{user?.city ?? "Cameroun"}</p>
@@ -224,7 +263,7 @@ export default function HotelDashboard() {
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {[
               { label: t("hotel_total_rooms"), val: String(totalUnits), color: "text-green-600" },
-              { label: t("hotel_confirmed_count"), val: String(stats.confirmedCount), color: "text-[#EA580C]" },
+              { label: t("hotel_confirmed_count"), val: String(stats.confirmedCount), color: "text-brand" },
               { label: t("hotel_pending_count"), val: String(stats.pendingCount), color: "text-yellow-600" },
               { label: t("net_revenue_hotel"), val: stats.confirmedAmount.toLocaleString(), color: "text-purple-600" },
             ].map((s) => (
@@ -311,7 +350,7 @@ export default function HotelDashboard() {
                     {stats.months.map(([m, v]) => (
                       <div key={m} className="flex-1 flex flex-col items-center justify-end h-full">
                         <span className="text-xs font-semibold mb-1">{v.toLocaleString()}</span>
-                        <div className="w-full rounded-t-md bg-[#EA580C]" style={{ height: `${(v / maxMonth) * 75}%` }} />
+                        <div className="w-full rounded-t-md bg-brand" style={{ height: `${(v / maxMonth) * 75}%` }} />
                         <span className="text-xs text-muted-foreground mt-2 capitalize">{monthLabel(m)}</span>
                       </div>
                     ))}
@@ -333,7 +372,7 @@ export default function HotelDashboard() {
                         <span className="font-semibold">{v.toLocaleString()} FCFA</span>
                       </div>
                       <div className="h-2 rounded-full bg-muted overflow-hidden">
-                        <div className="h-full bg-[#EA580C]" style={{ width: `${(v / maxRoom) * 100}%` }} />
+                        <div className="h-full bg-brand" style={{ width: `${(v / maxRoom) * 100}%` }} />
                       </div>
                     </div>
                   ))
@@ -352,10 +391,10 @@ export default function HotelDashboard() {
               <CardContent className="p-5">
                 <div className="flex justify-between items-start">
                   <h3 className="font-bold text-foreground">{r.type}</h3>
-                  <Badge className="bg-[#EA580C]/10 text-[#EA580C]">{r.count} {t("units_label")}</Badge>
+                  <Badge className="bg-brand/10 text-brand">{r.count} {t("units_label")}</Badge>
                 </div>
                 <p className="text-sm text-muted-foreground mt-1">{t("capacity_label")} {r.capacity} {t("capacity_pers")}</p>
-                <div className="text-2xl font-bold text-[#EA580C] mt-2">
+                <div className="text-2xl font-bold text-brand mt-2">
                   {r.price.toLocaleString()} <span className="text-xs text-muted-foreground font-normal">{t("per_night")}</span>
                 </div>
                 <Button size="sm" variant="outline" className="mt-3 w-full" onClick={() => openEditRoom(i)}>
@@ -365,7 +404,7 @@ export default function HotelDashboard() {
             </Card>
           ))}
           <Card className="border-dashed border-2 flex items-center justify-center min-h-[180px]">
-            <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={openAddRoom}>
+            <Button className="bg-brand hover:bg-brand-dark" onClick={openAddRoom}>
               {t("add_type_btn")}
             </Button>
           </Card>
@@ -411,7 +450,7 @@ export default function HotelDashboard() {
             </div>
             <div className="flex justify-end gap-2 p-4 border-t">
               <Button variant="outline" onClick={closeRoomModal}>{t("room_modal_cancel")}</Button>
-              <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={handleSaveRoom}>{t("save_btn_hotel")}</Button>
+              <Button className="bg-brand hover:bg-brand-dark" onClick={handleSaveRoom}>{t("save_btn_hotel")}</Button>
             </div>
           </div>
         </div>
@@ -429,7 +468,7 @@ export default function HotelDashboard() {
                     key={f}
                     size="sm"
                     variant={statusFilter === f ? "default" : "outline"}
-                    className={statusFilter === f ? "bg-[#EA580C] hover:bg-[#C2410C]" : ""}
+                    className={statusFilter === f ? "bg-brand hover:bg-brand-dark" : ""}
                     aria-pressed={statusFilter === f}
                     onClick={() => setStatusFilter(f)}
                   >
@@ -486,7 +525,7 @@ export default function HotelDashboard() {
                 {rooms.map((r, i) => (
                   <div key={`${r.type}-${i}`} className="flex justify-between items-center py-2 border-b last:border-0">
                     <span className="text-sm">{r.type}</span>
-                    <span className="font-bold text-[#EA580C]">{r.price.toLocaleString()} FCFA/nuit</span>
+                    <span className="font-bold text-brand">{r.price.toLocaleString()} FCFA/nuit</span>
                   </div>
                 ))}
               </CardContent>
@@ -522,36 +561,11 @@ export default function HotelDashboard() {
 
       {/* ── PROFIL ── */}
       {active === "profile" && (
-        <Card>
-          <CardContent className="p-6 space-y-4 max-w-xl">
-            <div className="flex items-center gap-4 mb-2">
-              <label className="relative shrink-0 cursor-pointer" title={t("profile_photo_hint")}>
-                {user?.avatar ? (
-                  <img src={user.avatar} alt="" className="h-16 w-16 rounded-full object-cover border-2 border-[#EA580C]/20" />
-                ) : (
-                  <div className="h-16 w-16 rounded-full bg-[#EA580C]/10 flex items-center justify-center text-[#EA580C] text-xl font-bold">
-                    {(user?.companyName?.[0] ?? user?.firstName?.[0] ?? "") + (user?.lastName?.[0] ?? "")}
-                  </div>
-                )}
-                <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-[#EA580C] text-white ring-2 ring-background">
-                  <Camera size={13} />
-                </span>
-                <input type="file" accept="image/*" className="hidden" onChange={handleAvatarUpload} disabled={uploadingAvatar} />
-              </label>
-              <div>
-                <h3 className="font-bold text-foreground text-lg">{t("profile_hotel_heading")}</h3>
-                <p className="text-xs text-muted-foreground">
-                  {uploadingAvatar ? t("modal_offer_uploading") : t("profile_photo_hint")}
-                </p>
-              </div>
-            </div>
-            <div><Label>{t("hotel_name_label")}</Label><Input value={companyName} onChange={(e) => setCompanyName(e.target.value)} /></div>
-            <div><Label>{t("email_field")}</Label><Input defaultValue={user?.email} disabled className="opacity-60" /></div>
-            <div><Label>{t("phone_field")}</Label><Input value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
-            <div><Label>{t("city_label")}</Label><Input value={city} onChange={(e) => setCity(e.target.value)} /></div>
-            <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={handleSave}>{t("save_btn_hotel")}</Button>
-          </CardContent>
-        </Card>
+        <HotelProfileCard
+          key={user ? `${user.id}:${user.companyName}:${user.phone}:${user.city}:${user.avatar ?? ""}` : "guest"}
+          user={user}
+          t={t}
+        />
       )}
     </DashboardShell>
   );

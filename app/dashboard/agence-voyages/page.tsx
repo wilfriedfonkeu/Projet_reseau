@@ -1,4 +1,5 @@
 "use client";
+import { DtImage } from "@/src/components/ui/dt-image";
 
 import { useState, useEffect } from "react";
 import { DashboardShell } from "@/src/components/dt-sidebar";
@@ -41,7 +42,7 @@ function toDateKey(value: string): string {
 
 export default function TransportDashboard() {
   const [active, setActive] = useState("overview");
-  const { user, updateProfile } = useAuth();
+  const { user, loading: authLoading, updateProfile } = useAuth();
   const router = useRouter();
   const { t } = useLang();
 
@@ -86,6 +87,7 @@ export default function TransportDashboard() {
   }
 
   useEffect(() => {
+    if (authLoading) return;
     if (!user || user.role !== "agence-voyages") {
       router.replace("/auth");
       return;
@@ -101,7 +103,7 @@ export default function TransportDashboard() {
     });
     return () => { mounted = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, router, company]);
+  }, [user, authLoading, router, company]);
 
   const availableVehicles = vehicles.filter((v) => v.status === "Disponible");
   const upcomingTrips = trips.filter((trip) => toDateKey(trip.date) >= today);
@@ -121,7 +123,7 @@ export default function TransportDashboard() {
   function tripStatus(trip: TripData) {
     const date = toDateKey(trip.date);
     if (date < today) return { label: t("trip_completed"), className: "bg-muted text-muted-foreground" };
-    if (date === today) return { label: t("trip_ongoing"), className: "bg-orange-100 text-[#C2410C]" };
+    if (date === today) return { label: t("trip_ongoing"), className: "bg-orange-100 text-brand-dark" };
     return { label: t("trip_upcoming"), className: "bg-green-100 text-green-700" };
   }
 
@@ -131,8 +133,8 @@ export default function TransportDashboard() {
     return u ? `${u.firstName} ${u.lastName}` : userId;
   }
 
-  const handleSaveProfile = () => {
-    const updated = updateProfile({ companyName, phone, city });
+  const handleSaveProfile = async () => {
+    const updated = await updateProfile({ companyName, phone, city });
     if (updated) toast.success(t("profile_updated_transport"));
   };
 
@@ -147,7 +149,7 @@ export default function TransportDashboard() {
       const res = await fetch("/api/upload", { method: "POST", body: fd });
       const data = await res.json();
       if (data.url) {
-        updateProfile({ avatar: data.url });
+        await updateProfile({ avatar: data.url });
         toast.success(t("profile_photo_updated"));
       } else {
         toast.error(t("modal_offer_upload_failed"));
@@ -237,7 +239,7 @@ export default function TransportDashboard() {
     >
       {active === "overview" && (
         <div className="space-y-5">
-          <div className="bg-gradient-to-br from-[#9A3412] to-[#EA580C] rounded-2xl p-6 text-white">
+          <div className="bg-gradient-to-br from-brand-darker to-brand rounded-2xl p-6 text-white">
             <p className="text-white/60 text-sm">{t("transport_badge")}</p>
             <h2 className="text-2xl font-bold mt-1">{company || user?.firstName}</h2>
             <p className="text-white/70 text-sm mt-1">{user?.city ?? "Cameroun"} · {t("overview_updated")} {new Date().toLocaleDateString("fr-FR")}</p>
@@ -245,7 +247,7 @@ export default function TransportDashboard() {
 
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {[
-              { label: t("fleet_total"), val: vehicles.length, color: "text-[#EA580C]", note: t("fleet_total_note") },
+              { label: t("fleet_total"), val: vehicles.length, color: "text-brand", note: t("fleet_total_note") },
               { label: t("available_vehicles"), val: availableVehicles.length, color: "text-green-600", note: `${vehicles.length - availableVehicles.length} ${t("fleet_unavailable")}` },
               { label: t("upcoming_trips"), val: upcomingTrips.length, color: "text-amber-600", note: `${expiredReservations.length} ${t("reservation_expired")}` },
               { label: t("transport_revenue"), val: transportRevenue.toLocaleString(), color: "text-purple-600", note: t("fcfa") },
@@ -275,7 +277,7 @@ export default function TransportDashboard() {
                           <span className="font-semibold">{count} ({percent}%)</span>
                         </div>
                         <div className="h-2 rounded-full bg-muted overflow-hidden">
-                          <div className="h-full bg-[#EA580C] rounded-full" style={{ width: `${percent}%` }} />
+                          <div className="h-full bg-brand rounded-full" style={{ width: `${percent}%` }} />
                         </div>
                       </div>
                     );
@@ -306,7 +308,7 @@ export default function TransportDashboard() {
               <h3 className="font-bold text-foreground text-lg">{t("fleet_heading")}</h3>
               <p className="text-xs text-muted-foreground">{vehicles.length} {t("fleet_total_note")} · {availableVehicles.length} {t("available_vehicles").toLowerCase()}</p>
             </div>
-            <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={() => setShowVehicleForm(!showVehicleForm)}>
+            <Button className="bg-brand hover:bg-brand-dark" onClick={() => setShowVehicleForm(!showVehicleForm)}>
               {showVehicleForm ? t("cancel_btn") : t("add_vehicle_btn")}
             </Button>
           </div>
@@ -314,18 +316,18 @@ export default function TransportDashboard() {
           {showVehicleForm && (
             <Card>
               <CardContent className="p-5 space-y-3">
-                <h4 className="font-semibold text-sm text-[#EA580C]">{t("add_vehicle_heading")}</h4>
+                <h4 className="font-semibold text-sm text-brand">{t("add_vehicle_heading")}</h4>
                 <div className="grid sm:grid-cols-4 gap-3">
-                  <div><Label className="text-xs">{t("plate_label")}</Label><Input placeholder="LT-123-AB" value={plate} onChange={(e) => setPlate(e.target.value)} /></div>
-                  <div><Label className="text-xs">{t("vehicle_type_label")}</Label><Input placeholder="Bus 35 places" value={vehicleType} onChange={(e) => setVehicleType(e.target.value)} /></div>
-                  <div><Label className="text-xs">{t("capacity_label")}</Label><Input type="number" min={1} placeholder="35" value={capacity} onChange={(e) => setCapacity(e.target.value)} /></div>
+                  <div><Label className="text-xs" htmlFor="dashboardagencevoy-platelabel">{t("plate_label")}</Label><Input id="dashboardagencevoy-platelabel" placeholder="LT-123-AB" value={plate} onChange={(e) => setPlate(e.target.value)} /></div>
+                  <div><Label className="text-xs" htmlFor="dashboardagencevoy-vehicletypelabel">{t("vehicle_type_label")}</Label><Input id="dashboardagencevoy-vehicletypelabel" placeholder="Bus 35 places" value={vehicleType} onChange={(e) => setVehicleType(e.target.value)} /></div>
+                  <div><Label className="text-xs" htmlFor="dashboardagencevoy-capacitylabel">{t("capacity_label")}</Label><Input id="dashboardagencevoy-capacitylabel" type="number" min={1} placeholder="35" value={capacity} onChange={(e) => setCapacity(e.target.value)} /></div>
                   <div>
-                    <Label className="text-xs">{t("vehicle_label")} ID</Label>
-                    <Input value={nextVehicleId} disabled className="opacity-60 font-mono" />
+                    <Label className="text-xs" htmlFor="dashboardagencevoy-vehiclelabel">{t("vehicle_label")} ID</Label>
+                    <Input id="dashboardagencevoy-vehiclelabel" value={nextVehicleId} disabled className="opacity-60 font-mono" />
                   </div>
                 </div>
                 <p className="text-[11px] text-muted-foreground">{t("vehicle_id_process")}</p>
-                <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={handleAddVehicle}>
+                <Button className="bg-brand hover:bg-brand-dark" onClick={handleAddVehicle}>
                   <Plus size={15} className="mr-1" /> {t("create_vehicle_btn")}
                 </Button>
               </CardContent>
@@ -381,30 +383,30 @@ export default function TransportDashboard() {
                   <h3 className="font-bold text-foreground">{t("trips_planned_heading")} ({trips.length})</h3>
                   <p className="text-[11px] text-muted-foreground">{t("planner_traceability")}</p>
                 </div>
-                <Button size="sm" className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={() => setShowTripForm(!showTripForm)}>
+                <Button size="sm" className="bg-brand hover:bg-brand-dark" onClick={() => setShowTripForm(!showTripForm)}>
                   {showTripForm ? t("cancel_btn") : t("new_trip_btn_short")}
                 </Button>
               </div>
 
               {showTripForm && (
                 <div className="p-5 border-b bg-orange-50/50 space-y-3">
-                  <h4 className="font-semibold text-sm text-[#EA580C]">{t("add_trip_heading")}</h4>
+                  <h4 className="font-semibold text-sm text-brand">{t("add_trip_heading")}</h4>
                   <div className="grid sm:grid-cols-3 gap-3">
-                    <div><Label className="text-xs">{t("departure_label")}</Label><Input placeholder="Douala" value={newFrom} onChange={(e) => setNewFrom(e.target.value)} /></div>
-                    <div><Label className="text-xs">{t("arrival_label")}</Label><Input placeholder="Kribi" value={newTo} onChange={(e) => setNewTo(e.target.value)} /></div>
-                    <div><Label className="text-xs">{t("date_label")}</Label><Input type="date" min={today} value={newDate} onChange={(e) => setNewDate(e.target.value)} /></div>
-                    <div><Label className="text-xs">{t("time_label")}</Label><Input type="time" value={newTime} onChange={(e) => setNewTime(e.target.value)} /></div>
+                    <div><Label className="text-xs" htmlFor="dashboardagencevoy-departurelabel">{t("departure_label")}</Label><Input id="dashboardagencevoy-departurelabel" placeholder="Douala" value={newFrom} onChange={(e) => setNewFrom(e.target.value)} /></div>
+                    <div><Label className="text-xs" htmlFor="dashboardagencevoy-arrivallabel">{t("arrival_label")}</Label><Input id="dashboardagencevoy-arrivallabel" placeholder="Kribi" value={newTo} onChange={(e) => setNewTo(e.target.value)} /></div>
+                    <div><Label className="text-xs" htmlFor="dashboardagencevoy-datelabel">{t("date_label")}</Label><Input id="dashboardagencevoy-datelabel" type="date" min={today} value={newDate} onChange={(e) => setNewDate(e.target.value)} /></div>
+                    <div><Label className="text-xs" htmlFor="dashboardagencevoy-timelabel">{t("time_label")}</Label><Input id="dashboardagencevoy-timelabel" type="time" value={newTime} onChange={(e) => setNewTime(e.target.value)} /></div>
                     <div>
-                      <Label className="text-xs">{t("vehicle_label")}</Label>
-                      <select className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" value={newVehicle} onChange={(e) => setNewVehicle(e.target.value)}>
+                      <Label className="text-xs" htmlFor="dashboardagencevoy-vehiclelabel-2">{t("vehicle_label")}</Label>
+                      <select id="dashboardagencevoy-vehiclelabel-2" className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm" value={newVehicle} onChange={(e) => setNewVehicle(e.target.value)}>
                         <option value="">—</option>
                         {availableVehicles.map((v) => <option key={v.id} value={v.id}>{v.id} · {v.type}</option>)}
                       </select>
                     </div>
-                    <div><Label className="text-xs">{t("price_per_seat_label")}</Label><Input type="number" min={1} placeholder="5000" value={newPrice} onChange={(e) => setNewPrice(e.target.value)} /></div>
+                    <div><Label className="text-xs" htmlFor="dashboardagencevoy-priceperseatlabel">{t("price_per_seat_label")}</Label><Input id="dashboardagencevoy-priceperseatlabel" type="number" min={1} placeholder="5000" value={newPrice} onChange={(e) => setNewPrice(e.target.value)} /></div>
                   </div>
                   {availableVehicles.length === 0 && <p className="text-xs text-red-600"><AlertCircle size={13} className="inline mr-1" />{t("vehicle_not_available")}</p>}
-                  <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={handleAddTrip}>{t("publish_trip_btn")}</Button>
+                  <Button className="bg-brand hover:bg-brand-dark" onClick={handleAddTrip}>{t("publish_trip_btn")}</Button>
                 </div>
               )}
 
@@ -434,7 +436,7 @@ export default function TransportDashboard() {
                         <TableCell>{trip.to}</TableCell>
                         <TableCell>{trip.time}</TableCell>
                         <TableCell className="font-mono text-xs">{trip.vehicle}</TableCell>
-                        <TableCell className="text-[#EA580C] font-bold">{trip.price.toLocaleString()} {t("fcfa")}</TableCell>
+                        <TableCell className="text-brand font-bold">{trip.price.toLocaleString()} {t("fcfa")}</TableCell>
                         <TableCell><Badge className={status.className}>{status.label}</Badge></TableCell>
                         <TableCell className="text-right">
                           {isSaved ? (
@@ -463,7 +465,7 @@ export default function TransportDashboard() {
                   {reservations.length} {t("reservation_received")} · {expiredReservations.length} {t("reservation_expired")}
                 </p>
               </div>
-              <Badge className="bg-[#EA580C]/10 text-[#C2410C]">{transportRevenue.toLocaleString()} {t("fcfa")}</Badge>
+              <Badge className="bg-brand/10 text-brand-dark">{transportRevenue.toLocaleString()} {t("fcfa")}</Badge>
             </div>
             <Table>
               <TableHeader>
@@ -517,13 +519,13 @@ export default function TransportDashboard() {
             <div className="flex items-center gap-4 mb-2">
               <label className="relative shrink-0 cursor-pointer" title={t("profile_photo_hint")}>
                 {user?.avatar ? (
-                  <img src={user.avatar} alt="" className="h-16 w-16 rounded-full object-cover border-2 border-[#EA580C]/20" />
+                  <DtImage src={user.avatar} alt="" className="h-16 w-16 rounded-full object-cover border-2 border-brand/20" />
                 ) : (
-                  <div className="h-16 w-16 rounded-full bg-[#EA580C]/10 flex items-center justify-center text-[#EA580C] text-xl font-bold">
+                  <div className="h-16 w-16 rounded-full bg-brand/10 flex items-center justify-center text-brand text-xl font-bold">
                     {(user?.companyName?.[0] ?? user?.firstName?.[0] ?? "") + (user?.lastName?.[0] ?? "")}
                   </div>
                 )}
-                <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-[#EA580C] text-white ring-2 ring-background">
+                <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-brand text-white ring-2 ring-background">
                   <Camera size={13} />
                 </span>
                 <input type="file" accept="image/*" className="hidden" onChange={handleAvatarUpload} disabled={uploadingAvatar} />
@@ -535,11 +537,11 @@ export default function TransportDashboard() {
                 </p>
               </div>
             </div>
-            <div><Label>{t("company_name_label_transport")}</Label><Input value={companyName} onChange={(e) => setCompanyName(e.target.value)} /></div>
-            <div><Label>{t("email_field")}</Label><Input defaultValue={user?.email} disabled className="opacity-60" /></div>
-            <div><Label>{t("phone_field")}</Label><Input value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
-            <div><Label>{t("city_label")}</Label><Input value={city} onChange={(e) => setCity(e.target.value)} /></div>
-            <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={handleSaveProfile}>{t("save_btn_transport")}</Button>
+            <div><Label htmlFor="dashboardagencevoy-companynamelabeltransport">{t("company_name_label_transport")}</Label><Input id="dashboardagencevoy-companynamelabeltransport" value={companyName} onChange={(e) => setCompanyName(e.target.value)} /></div>
+            <div><Label htmlFor="dashboardagencevoy-emailfield">{t("email_field")}</Label><Input id="dashboardagencevoy-emailfield" defaultValue={user?.email} disabled className="opacity-60" /></div>
+            <div><Label htmlFor="dashboardagencevoy-phonefield">{t("phone_field")}</Label><Input id="dashboardagencevoy-phonefield" value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
+            <div><Label htmlFor="dashboardagencevoy-citylabel">{t("city_label")}</Label><Input id="dashboardagencevoy-citylabel" value={city} onChange={(e) => setCity(e.target.value)} /></div>
+            <Button className="bg-brand hover:bg-brand-dark" onClick={handleSaveProfile}>{t("save_btn_transport")}</Button>
           </CardContent>
         </Card>
       )}

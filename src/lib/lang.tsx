@@ -1,8 +1,8 @@
 "use client";
-import { createContext, useContext, useState, useEffect, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { STORAGE_KEYS } from "./storage-keys";
 
 type Lang = "fr" | "en";
-const STORAGE_KEY = "njangui_lang";
 
 const LABELS: Record<Lang, Record<string, string>> = {
   fr: {
@@ -146,6 +146,12 @@ const LABELS: Record<Lang, Record<string, string>> = {
     logging_in: "Connexion…",
     login_btn: "Se connecter",
     login_error: "Erreur de connexion",
+    auth_error_invalid_credentials: "Email ou mot de passe incorrect.",
+    auth_error_account_suspended: "Votre compte a été désactivé. Contactez l'administrateur.",
+    auth_error_email_taken: "Cet email est déjà utilisé.",
+    auth_error_invalid_role: "Ce type de compte n'est pas disponible.",
+    auth_error_invalid_payload: "Informations invalides.",
+    auth_error_network: "Impossible de contacter le serveur. Réessayez.",
     // Register form
     first_name_label: "Prénom",
     first_name_placeholder: "Aïcha",
@@ -361,6 +367,11 @@ const LABELS: Record<Lang, Record<string, string>> = {
     contacts_hint: "Ou cliquez sur « Contacts » pour écrire à un partenaire, un guide, l'admin ou un touriste.",
     contact_no_conversation: "Aucun message pour le moment. Écrivez pour démarrer la conversation.",
     message_placeholder_messenger: "Écrivez votre message...",
+    message_send_btn: "Envoyer le message",
+    back_to_conversations: "Retour aux conversations",
+    guides_to_contact: "Mes guides",
+    tourists_to_contact: "Touristes à contacter",
+    category_filter_label: "Catégorie",
     contacts_modal_title: "Contacter",
     contacts_modal_desc: "Sélectionnez un contact pour lui envoyer un message.",
     contacts_modal_desc_tourist: "Contactez une agence touristique, une agence de voyages, un hôtelier ou un guide inscrit sur Njangui.",
@@ -782,6 +793,9 @@ const LABELS: Record<Lang, Record<string, string>> = {
     profile_public_heading: "Fiche publique de l'agence",
     profile_photo_hint: "Cliquez sur la photo pour la modifier.",
     profile_photo_updated: "Photo de profil mise à jour.",
+    upload_too_large: "Fichier trop volumineux (5 Mo maximum).",
+    upload_unsupported_format: "Format non pris en charge (JPEG, PNG, WebP ou GIF).",
+    upload_session_expired: "Session expirée, veuillez vous reconnecter.",
     profile_admin_heading: "Profil administrateur",
     agency_name_label: "Nom de l'agence",
     city_label: "Ville",
@@ -824,7 +838,6 @@ const LABELS: Record<Lang, Record<string, string>> = {
     sidebar_packs_admin: "Gestion des Packs",
     sidebar_partners_admin: "Partenaires",
     sidebar_finance_admin: "Suivi Financier",
-    sidebar_manual_admin: "Enregistrement Manuel",
     sidebar_notif_admin: "Notifications",
     sidebar_settings_admin: "Réglages",
     sidebar_subscriptions_admin: "Abonnements",
@@ -885,15 +898,6 @@ const LABELS: Record<Lang, Record<string, string>> = {
     finance_to_pay: "À reverser",
     edit_pdf_btn: "Éditer une facture PDF",
     pdf_generated_admin: "Facture PDF générée",
-    // Admin manual registration
-    manual_heading: "Enregistrer un client en agence",
-    manual_first_name: "Prénom",
-    manual_last_name: "Nom",
-    manual_phone: "Téléphone",
-    manual_pack: "Pack",
-    manual_pack_placeholder: "Référence pack",
-    manual_register_btn: "Enregistrer",
-    manual_registered: "Client enregistré",
     // Admin notifications
     notif_item1: "Hôtel La Falaise a bloqué 3 chambres",
     notif_item2: "Star Voyages a annulé le trajet Douala → Kribi 14h",
@@ -994,6 +998,8 @@ const LABELS: Record<Lang, Record<string, string>> = {
     capacity_label: "Capacité :",
     capacity_pers: "pers.",
     per_night: "FCFA / nuit",
+    map_select_hotel: "Sélectionner",
+    map_selected_hotel: "Sélectionné",
     edit_btn_hotel: "Modifier",
     add_type_btn: "+ Ajouter un type",
     type_added: "Type de chambre ajouté",
@@ -1240,6 +1246,12 @@ const LABELS: Record<Lang, Record<string, string>> = {
     logging_in: "Logging in…",
     login_btn: "Log in",
     login_error: "Login error",
+    auth_error_invalid_credentials: "Incorrect email or password.",
+    auth_error_account_suspended: "Your account has been disabled. Please contact the administrator.",
+    auth_error_email_taken: "This email is already in use.",
+    auth_error_invalid_role: "This account type is not available.",
+    auth_error_invalid_payload: "Invalid information.",
+    auth_error_network: "Unable to reach the server. Please try again.",
     // Register form
     first_name_label: "First name",
     first_name_placeholder: "Aïcha",
@@ -1455,6 +1467,11 @@ const LABELS: Record<Lang, Record<string, string>> = {
     contacts_hint: "Or click “Contacts” to message a partner, a guide, the admin or a tourist.",
     contact_no_conversation: "No messages yet. Write a message to start the conversation.",
     message_placeholder_messenger: "Write your message...",
+    message_send_btn: "Send message",
+    back_to_conversations: "Back to conversations",
+    guides_to_contact: "My guides",
+    tourists_to_contact: "Tourists to contact",
+    category_filter_label: "Category",
     contacts_modal_title: "Contacts",
     contacts_modal_desc: "Select a contact to send them a message.",
     contacts_modal_desc_tourist: "Contact a tourist agency, travel agency, hotelier, or guide registered on Njangui.",
@@ -1876,6 +1893,9 @@ const LABELS: Record<Lang, Record<string, string>> = {
     profile_public_heading: "Agency public profile",
     profile_photo_hint: "Click the photo to change it.",
     profile_photo_updated: "Profile photo updated.",
+    upload_too_large: "File too large (5 MB maximum).",
+    upload_unsupported_format: "Unsupported format (JPEG, PNG, WebP or GIF).",
+    upload_session_expired: "Session expired, please sign in again.",
     profile_admin_heading: "Administrator profile",
     agency_name_label: "Agency name",
     city_label: "City",
@@ -1918,7 +1938,6 @@ const LABELS: Record<Lang, Record<string, string>> = {
     sidebar_packs_admin: "Pack Management",
     sidebar_partners_admin: "Partners",
     sidebar_finance_admin: "Financial Tracking",
-    sidebar_manual_admin: "Manual Registration",
     sidebar_notif_admin: "Notifications",
     sidebar_settings_admin: "Settings",
     sidebar_subscriptions_admin: "Subscriptions",
@@ -1979,15 +1998,6 @@ const LABELS: Record<Lang, Record<string, string>> = {
     finance_to_pay: "To pay out",
     edit_pdf_btn: "Edit PDF invoice",
     pdf_generated_admin: "PDF invoice generated",
-    // Admin manual registration
-    manual_heading: "Register a client at agency",
-    manual_first_name: "First name",
-    manual_last_name: "Last name",
-    manual_phone: "Phone",
-    manual_pack: "Pack",
-    manual_pack_placeholder: "Pack reference",
-    manual_register_btn: "Register",
-    manual_registered: "Client registered",
     // Admin notifications
     notif_item1: "Hotel La Falaise has blocked 3 rooms",
     notif_item2: "Star Voyages cancelled the Douala → Kribi 2pm trip",
@@ -2088,6 +2098,8 @@ const LABELS: Record<Lang, Record<string, string>> = {
     capacity_label: "Capacity:",
     capacity_pers: "pers.",
     per_night: "FCFA / night",
+    map_select_hotel: "Select",
+    map_selected_hotel: "Selected",
     edit_btn_hotel: "Edit",
     add_type_btn: "+ Add a type",
     type_added: "Room type added",
@@ -2207,17 +2219,39 @@ const LangContext = createContext<LangCtx>({
   t: (k: string) => k,
 });
 
+const LANG_CHANGE_EVENT = "njangui:lang-change";
+
+function subscribeLang(callback: () => void) {
+  window.addEventListener("storage", callback);
+  window.addEventListener(LANG_CHANGE_EVENT, callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener(LANG_CHANGE_EVENT, callback);
+  };
+}
+
+function getLangSnapshot(): Lang {
+  if (typeof window === "undefined") return "fr";
+  const stored = localStorage.getItem(STORAGE_KEYS.lang);
+  return stored === "fr" || stored === "en" ? stored : "fr";
+}
+
+function getServerLangSnapshot(): Lang {
+  return "fr";
+}
+
 export function LangProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<Lang>("fr");
+  // Source de vérité externe : évite un setState synchrone dans un effet
+  // et garde le même rendu serveur pendant l'hydratation.
+  const lang = useSyncExternalStore(subscribeLang, getLangSnapshot, getServerLangSnapshot);
 
   useEffect(() => {
-    const stored = localStorage.getItem(STORAGE_KEY) as Lang | null;
-    if (stored === "fr" || stored === "en") setLangState(stored);
-  }, []);
+    document.documentElement.lang = lang;
+  }, [lang]);
 
   const setLang = (l: Lang) => {
-    setLangState(l);
-    localStorage.setItem(STORAGE_KEY, l);
+    localStorage.setItem(STORAGE_KEYS.lang, l);
+    window.dispatchEvent(new Event(LANG_CHANGE_EVENT));
   };
 
   const t = (key: string) => LABELS[lang][key] ?? key;

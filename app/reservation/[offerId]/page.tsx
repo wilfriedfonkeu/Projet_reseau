@@ -1,9 +1,9 @@
 "use client";
+import { DtImage } from "@/src/components/ui/dt-image";
 
 import { use, useState, useEffect } from "react";
 import { useLang } from "@/src/lib/lang";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { DtNavbar, DtFooter } from "@/src/components/dt-navbar";
 import { DtMap } from "@/src/components/dt-map";
 import { Card, CardContent } from "@/src/components/ui/card";
@@ -11,6 +11,7 @@ import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
 import { Label } from "@/src/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/src/components/ui/tabs";
+import * as Dialog from "@radix-ui/react-dialog";
 import {
   getPublicPacks, HOTELS_NEARBY, pushReservation, loadGuides, getAllGuides,
   loadTrips, getAllTrips, loadPartners, getPartnersByAgency,
@@ -20,7 +21,12 @@ import { getCurrentUser, ROLE_REDIRECT, type DtUser } from "@/src/lib/auth-store
 import { downloadTicketPdf, downloadInvoicePdf } from "@/src/lib/pdf-documents";
 import { useOffersLoader } from "@/src/hooks/use-offers-loader";
 import { toast } from "sonner";
-import { CheckCircle2, ChevronRight, ChevronLeft, MapPin, Bus, Hotel, Star, User, X, ExternalLink, Download } from "lucide-react";
+import { CheckCircle2, ChevronRight, ChevronLeft, MapPin, Bus, Hotel, Star, User, X, Download } from "lucide-react";
+
+/** Généré hors du composant : l'horodatage n'intervient pas dans le rendu. */
+function makeReservationRef() {
+  return `DT-${new Date().getFullYear()}-${String(Date.now()).slice(-3)}`;
+}
 
 /** Champs de tarification propres aux offres créées dans « Mes publications ». */
 type Offer = ReturnType<typeof getPublicPacks>[number] & {
@@ -102,6 +108,8 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
   const resolvedParams = use(params);
   const router = useRouter();
   const pack = getPublicPacks().find((p) => p.id === resolvedParams.offerId) as Offer | undefined;
+  // Snapshot sérialisé : l'effet ci-dessous ne dépend pas de l'objet `pack` recréé à chaque rendu.
+  const packConfigKey = JSON.stringify(pack ?? null);
 
   const [step, setStep] = useState(1);
   const [participants, setParticipants] = useState(1);
@@ -131,26 +139,27 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
   };
 
   useEffect(() => {
-    if (!pack) return;
+    if (packConfigKey === "null") return;
+    const config = JSON.parse(packConfigKey) as Offer;
     let cancelled = false;
 
     Promise.all([loadTrips(), loadGuides(), loadPartners()]).then(() => {
       if (cancelled) return;
 
-      const agencyId = pack.agencyId;
+      const agencyId = config.agencyId;
       const partners = getPartnersByAgency(agencyId);
       const allTrips = getAllTrips();
       const allGuides = getAllGuides();
-      const sites = pack.sites ?? [];
-      const allowedHotelIds = pack.hotelPartnerIds ?? null;
-      const allowedTransportIds = pack.transportPartnerIds ?? null;
-      const allowedGuideIds = pack.guideIds ?? null;
+      const sites = config.sites ?? [];
+      const allowedHotelIds = config.hotelPartnerIds ?? null;
+      const allowedTransportIds = config.transportPartnerIds ?? null;
+      const allowedGuideIds = config.guideIds ?? null;
       const sitesByCity = sites.reduce<Record<string, CircuitSite[]>>((acc, site) => {
         if (!acc[site.city]) acc[site.city] = [];
         acc[site.city].push(site);
         return acc;
       }, {});
-      const cityNames = sites.length > 0 ? Object.keys(sitesByCity) : [pack.location ?? ""];
+      const cityNames = sites.length > 0 ? Object.keys(sitesByCity) : [config.location ?? ""];
 
       const groups: CityOptionGroup[] = cityNames.map((city) => {
         const citySites = sitesByCity[city] ?? [];
@@ -209,8 +218,8 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
                 partnerId: `site::${site?.id ?? cityKey}::${name}`,
                 name,
                 city,
-                lat: site?.lat ?? known?.lat ?? pack.lat,
-                lng: site?.lng ?? known?.lng ?? pack.lng,
+                lat: site?.lat ?? known?.lat ?? config.lat,
+                lng: site?.lng ?? known?.lng ?? config.lng,
                 image: known?.image,
                 rating: known?.rating,
                 rooms: known?.rooms,
@@ -297,9 +306,9 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
             return { id: site.id, name: site.name, city: site.city, guides };
           })
         : [{
-            id: pack.id,
-            name: pack.name,
-            city: pack.location ?? "",
+            id: config.id,
+            name: config.name,
+            city: config.location ?? "",
             guides: allGuides
               .filter(guide => !allowedGuideIds || allowedGuideIds.includes(guide.id))
               .filter((guide, index, list) => list.findIndex(item => item.id === guide.id) === index),
@@ -321,13 +330,13 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
         const initialHotel =
           (groupHotelIds ? group.hotels.find(hotel => groupHotelIds.includes(hotel.partnerId)) : null) ||
           group.hotels.find(hotel => hotel.id.startsWith("site::")) ||
-          (pack.hotelPartnerId && group.hotels.find(hotel => hotel.partnerId === pack.hotelPartnerId)) ||
-          (pack.hotelId && group.hotels.find(hotel => hotel.id === pack.hotelId)) ||
+          (config.hotelPartnerId && group.hotels.find(hotel => hotel.partnerId === config.hotelPartnerId)) ||
+          (config.hotelId && group.hotels.find(hotel => hotel.id === config.hotelId)) ||
           group.hotels[0] ||
           null;
         const initialTransport =
           (groupTransportIds ? group.transports.find(option => groupTransportIds.includes(option.partnerId)) : null) ||
-          (pack.transportPartnerId && group.transports.find(option => option.partnerId === pack.transportPartnerId)) ||
+          (config.transportPartnerId && group.transports.find(option => option.partnerId === config.transportPartnerId)) ||
           group.transports.find(option => option.status === "Actif") ||
           group.transports[0] ||
           null;
@@ -349,16 +358,12 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
       setSelectedTransportsByCity(nextTransports);
       setSelectedGuideBySite(nextSelectedGuides);
 
-      const parsedDuration = parseInt(String(pack.duration ?? ""), 10);
+      const parsedDuration = parseInt(String(config.duration ?? ""), 10);
       if (!Number.isNaN(parsedDuration) && parsedDuration > 0) setDays(parsedDuration);
     });
 
     return () => { cancelled = true; };
-  }, [
-    pack?.id, pack?.agencyId, pack?.location, pack?.sites,
-    pack?.hotelPartnerId, pack?.transportPartnerId,
-    pack?.hotelPartnerIds?.join(","), pack?.transportPartnerIds?.join(","), pack?.guideIds?.join(","),
-  ]);
+  }, [packConfigKey]);
 
   if (!pack) {
     return (
@@ -450,7 +455,7 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
   const completeReservation = async () => {
     const user = getCurrentUser();
     if (!user) return toast.error(t("login_to_reserve"));
-    const ref = `DT-${new Date().getFullYear()}-${String(Date.now()).slice(-3)}`;
+    const ref = makeReservationRef();
     const reservation: ReservationData = {
       ref,
       packId: pack.id,
@@ -522,15 +527,15 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
         <div className="mb-8 relative">
           <div className="absolute top-1/2 left-0 w-full h-1 bg-muted -translate-y-1/2 z-0" />
           <div 
-            className="absolute top-1/2 left-0 h-1 bg-[#EA580C] -translate-y-1/2 z-0 transition-all duration-300"
+            className="absolute top-1/2 left-0 h-1 bg-brand -translate-y-1/2 z-0 transition-all duration-300"
             style={{ width: `${((step - 1) / (STEPS.length - 1)) * 100}%` }}
           />
           <div className="flex justify-between relative z-10">
             {STEPS.map((s) => (
               <div key={s.id} className="flex flex-col items-center gap-2">
                 <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm transition-colors ${
-                  s.id < step ? "bg-[#EA580C] text-white" :
-                  s.id === step ? "bg-[#EA580C] text-white ring-4 ring-[#EA580C]/30" :
+                  s.id < step ? "bg-brand text-white" :
+                  s.id === step ? "bg-brand text-white ring-4 ring-brand/30" :
                   "bg-white border-2 border-border text-muted-foreground"
                 }`}>
                   {s.id < step ? <CheckCircle2 size={16} /> : s.id}
@@ -547,7 +552,7 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
           
           {/* Main Form Area */}
           <div className="md:col-span-2">
-            <Card className="border-t-4 border-[#EA580C] shadow-lg">
+            <Card className="border-t-4 border-brand shadow-lg">
               <CardContent className="p-6">
                 
                 {/* STEP 1: Dates & Participants & Guide */}
@@ -557,62 +562,65 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
                       <div className="space-y-4">
                       <div className="grid grid-cols-2 gap-4">
                         <div>
-                          <Label>{t("arrival_date_label")}</Label>
-                          <Input type="date" min={minDate} value={dateArrivee} onChange={e => handleArrivalDate(e.target.value)} />
+                          <Label htmlFor="reservationofferid-arrivaldatelabel">{t("arrival_date_label")}</Label>
+                          <Input id="reservationofferid-arrivaldatelabel" type="date" min={minDate} value={dateArrivee} onChange={e => handleArrivalDate(e.target.value)} />
                         </div>
                         <div>
-                          <Label>{t("departure_date_label")}</Label>
-                          <Input type="date" min={dateArrivee || minDate} value={dateDepart} onChange={e => handleDepartureDate(e.target.value)} />
+                          <Label htmlFor="reservationofferid-departuredatelabel">{t("departure_date_label")}</Label>
+                          <Input id="reservationofferid-departuredatelabel" type="date" min={dateArrivee || minDate} value={dateDepart} onChange={e => handleDepartureDate(e.target.value)} />
                         </div>
                       </div>
                       <div className="grid grid-cols-2 gap-4">
                         <div>
-                          <Label>{t("participants_label")}</Label>
-                          <Input type="number" min={1} max={50} value={participants} onChange={e => setParticipants(Math.min(50, Math.max(1, parseInt(e.target.value, 10) || 1)))} onBlur={() => setParticipants(v => Math.max(1, v))} />
+                          <Label htmlFor="reservationofferid-participantslabel">{t("participants_label")}</Label>
+                          <Input id="reservationofferid-participantslabel" type="number" min={1} max={50} value={participants} onChange={e => setParticipants(Math.min(50, Math.max(1, parseInt(e.target.value, 10) || 1)))} onBlur={() => setParticipants(v => Math.max(1, v))} />
                         </div>
                         <div>
-                          <Label>{t("days_label")}</Label>
-                          <Input type="number" min={1} max={30} value={computedDays} disabled className="opacity-60" />
+                          <Label htmlFor="reservationofferid-dayslabel">{t("days_label")}</Label>
+                          <Input id="reservationofferid-dayslabel" type="number" min={1} max={30} value={computedDays} disabled className="opacity-60" />
                         </div>
                       </div>
                       {isCircuit && (
                         <p className="text-sm italic text-muted-foreground">{t("reservation_circuit_note")}</p>
                       )}
                       {guideOptions.length > 0 ? (
-                        <div className="space-y-5">
-                          <Label>{t("choose_guide_label")}</Label>
+                        <div className="space-y-5" role="radiogroup" aria-labelledby="choose-guide-label">
+                          <Label id="choose-guide-label" className="block">{t("choose_guide_label")}</Label>
                           {guideSites.filter(site => site.guides.length > 0).map(site => {
                             return (
                               <div key={site.id}>
                                 {isCircuit && (
                                   <div className="flex items-center gap-2 mb-2 text-sm font-semibold text-foreground">
-                                    <MapPin size={15} className="text-[#EA580C]" /> {site.city} — {site.name}
+                                    <MapPin size={15} className="text-brand" /> {site.city} — {site.name}
                                   </div>
                                 )}
                                 <div className="grid sm:grid-cols-2 gap-3">
                                   {site.guides.map(g => {
                                     const active = selectedGuideBySite[site.id] === g.id;
                                     return (
-                                      <Card
+                                      <button
                                         key={g.id}
-                                        className={`cursor-pointer transition-all overflow-hidden ${
-                                          active ? "ring-2 ring-[#EA580C] bg-orange-50/50" : "hover:border-[#EA580C]/50"
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={active}
+                                        className={`rounded-xl border bg-card text-card-foreground shadow-sm text-left transition-all overflow-hidden ${
+                                          active ? "ring-2 ring-brand bg-orange-50/50" : "hover:border-brand/50"
                                         }`}
                                         onClick={() => setSelectedGuideBySite(prev => ({ ...prev, [site.id]: active ? null : g.id }))}
                                       >
                                         <CardContent className="p-3 flex items-start gap-3">
                                           <div className="w-12 h-12 rounded-full overflow-hidden shrink-0 bg-orange-100">
-                                            <img src={g.image} alt={g.name} className="w-full h-full object-cover" />
+                                            <DtImage src={g.image} alt={g.name} className="w-full h-full object-cover" />
                                           </div>
                                           <div className="min-w-0">
                                             <div className="font-bold text-sm text-foreground">{g.name}</div>
                                             <div className="text-xs text-muted-foreground">{g.specialty}</div>
-                                            <div className="text-xs font-semibold text-[#EA580C] mt-1">
+                                            <div className="text-xs font-semibold text-brand mt-1">
                                               {(g.price ?? 0).toLocaleString()} {t("fcfa")} / {t("day_short")}
                                             </div>
                                           </div>
                                         </CardContent>
-                                      </Card>
+                                      </button>
                                     );
                                   })}
                                 </div>
@@ -649,15 +657,18 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
                             <div key={group.city}>
                               {isCircuit && (
                                 <div className="flex items-center gap-2 mb-2 text-sm font-semibold text-foreground">
-                                  <MapPin size={15} className="text-[#EA580C]" /> {group.city}
+                                  <MapPin size={15} className="text-brand" /> {group.city}
                                 </div>
                               )}
-                              <div className="grid sm:grid-cols-2 gap-3">
+                              <div className="grid sm:grid-cols-2 gap-3" role="radiogroup" aria-label={`${t("accommodation_heading")} — ${group.city}`}>
                                 {group.hotels.map(h => (
-                                  <Card
+                                  <button
                                     key={h.id}
-                                    className={`cursor-pointer transition-all overflow-hidden ${
-                                      selectedHotelsByCity[group.city] === h.id ? "ring-2 ring-[#EA580C] bg-orange-50/50" : "hover:border-[#EA580C]/50"
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={selectedHotelsByCity[group.city] === h.id}
+                                    className={`rounded-xl border bg-card text-card-foreground shadow-sm text-left transition-all overflow-hidden ${
+                                      selectedHotelsByCity[group.city] === h.id ? "ring-2 ring-brand bg-orange-50/50" : "hover:border-brand/50"
                                     }`}
                                     onClick={() => setSelectedHotelsByCity(prev => ({ ...prev, [group.city]: h.id }))}
                                     onDoubleClick={() => setDetailHotel(h)}
@@ -665,7 +676,7 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
                                     <div className="flex">
                                       {h.image && (
                                         <div className="w-24 h-24 shrink-0">
-                                          <img src={h.image} alt={h.name} className="w-full h-full object-cover" />
+                                          <DtImage src={h.image} alt={h.name} className="w-full h-full object-cover" />
                                         </div>
                                       )}
                                       <CardContent className="p-3 flex-1 min-w-0">
@@ -678,13 +689,13 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
                                             <span className="text-xs font-semibold">{h.rating}</span>
                                           </div>
                                         )}
-                                        <div className="font-bold text-[#EA580C] text-sm mt-1">
+                                        <div className="font-bold text-brand text-sm mt-1">
                                           {h.pricePerNight.toLocaleString()} {t("fcfa")}
                                           <span className="text-xs text-muted-foreground font-normal"> /{t("night_short")}</span>
                                         </div>
                                       </CardContent>
                                     </div>
-                                  </Card>
+                                  </button>
                                 ))}
                               </div>
                             </div>
@@ -702,10 +713,10 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
                         {citySelections.filter(selection => selection.hotel).map(selection => (
                           <div key={selection.city} className="p-4 bg-orange-50 border border-orange-100 rounded-lg flex items-center justify-between gap-3">
                             <div className="flex items-center gap-3 min-w-0">
-                              <Hotel className="text-[#EA580C] shrink-0" />
+                              <Hotel className="text-brand shrink-0" />
                               <div className="min-w-0">
                                 <div className="font-bold text-foreground truncate">{selection.hotel?.name}</div>
-                                <div className="text-xs text-[#EA580C]">{isCircuit ? selection.city : t("hotel_selected")}</div>
+                                <div className="text-xs text-brand">{isCircuit ? selection.city : t("hotel_selected")}</div>
                               </div>
                             </div>
                             <Button
@@ -744,19 +755,23 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
                         <div key={group.city} className="space-y-3">
                           {isCircuit && (
                             <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                              <MapPin size={15} className="text-[#EA580C]" /> {group.city}
+                              <MapPin size={15} className="text-brand" /> {group.city}
                             </div>
                           )}
+                          <div role="radiogroup" aria-label={`${t("transport_heading")} — ${group.city}`} className="space-y-3">
                           {group.transports.map(trip => (
-                            <Card
+                            <button
                               key={trip.id}
-                              className={`cursor-pointer transition-all ${selectedTransportsByCity[group.city] === trip.id ? 'ring-2 ring-[#EA580C] bg-orange-50/50' : 'hover:border-[#EA580C]/50'}`}
+                              type="button"
+                              role="radio"
+                              aria-checked={selectedTransportsByCity[group.city] === trip.id}
+                              className={`w-full rounded-xl border bg-card text-card-foreground shadow-sm text-left transition-all ${selectedTransportsByCity[group.city] === trip.id ? 'ring-2 ring-brand bg-orange-50/50' : 'hover:border-brand/50'}`}
                               onClick={() => setSelectedTransportsByCity(prev => ({ ...prev, [group.city]: trip.id }))}
                             >
                               <CardContent className="p-4 flex items-center justify-between gap-3">
                                 <div className="flex items-center gap-4 min-w-0">
                                   <div className="w-10 h-10 rounded-full bg-orange-100 flex items-center justify-center shrink-0">
-                                    <Bus className="text-[#EA580C]" size={18} />
+                                    <Bus className="text-brand" size={18} />
                                   </div>
                                   <div className="min-w-0">
                                     <div className="font-bold text-foreground">
@@ -769,12 +784,13 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
                                   </div>
                                 </div>
                                 <div className="text-right shrink-0">
-                                  <div className="font-bold text-[#EA580C]">{trip.price.toLocaleString()} {t("fcfa")}</div>
+                                  <div className="font-bold text-brand">{trip.price.toLocaleString()} {t("fcfa")}</div>
                                   <div className="text-xs text-muted-foreground">{t("per_person")}</div>
                                 </div>
                               </CardContent>
-                            </Card>
+                            </button>
                           ))}
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -789,7 +805,7 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
                     <div className="space-y-4">
                       <div className="p-4 border rounded-xl bg-background">
                         <div className="flex items-center gap-3 mb-2">
-                          <MapPin className="text-[#EA580C]" />
+                          <MapPin className="text-brand" />
                           <h3 className="font-bold">{t("summary_pack")} {pack.name}</h3>
                         </div>
                         <ul className="text-sm space-y-1 ml-9 text-muted-foreground">
@@ -803,12 +819,12 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
                       {isCircuit && cityDetails.length > 0 && (
                         <div className="p-4 border rounded-xl bg-orange-50/50">
                           <div className="flex items-center gap-3 mb-3">
-                            <MapPin className="text-[#EA580C]" />
+                            <MapPin className="text-brand" />
                             <h3 className="font-bold">{t("reservation_by_city")}</h3>
                           </div>
                           <div className="space-y-4">
                             {cityDetails.map(detail => (
-                              <div key={detail.city} className="border-l-2 border-[#EA580C]/40 pl-3">
+                              <div key={detail.city} className="border-l-2 border-brand/40 pl-3">
                                 <div className="font-bold text-sm text-foreground mb-1">{detail.city}</div>
                                 <ul className="text-sm space-y-1 text-muted-foreground">
                                   {detail.hotelName && <li>{t("summary_hotel")} {detail.hotelName}</li>}
@@ -824,14 +840,14 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
                       {!isCircuit && hotelObj && (
                         <div className="p-4 border rounded-xl bg-orange-50/50">
                           <div className="flex items-center gap-3 mb-2">
-                            <Hotel className="text-[#EA580C]" />
+                            <Hotel className="text-brand" />
                             <h3 className="font-bold">{t("summary_hotel")} {hotelObj.name}</h3>
                           </div>
                           <ul className="text-sm space-y-1 ml-9 text-muted-foreground">
                             <li>{t("summary_location")} {hotelObj.city}</li>
                             {hotelObj.roomType && <li>{hotelObj.roomType}</li>}
                             <li>{t("summary_price_per_night")} {hotelObj.pricePerNight.toLocaleString()} {t("fcfa")}</li>
-                            <li className="font-semibold text-[#EA580C]">
+                            <li className="font-semibold text-brand">
                               {t("breakdown_room")} : {roomCost.toLocaleString()} {t("fcfa")}
                             </li>
                           </ul>
@@ -841,13 +857,13 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
                       {!isCircuit && tripObj && (
                         <div className="p-4 border rounded-xl bg-orange-50/50">
                           <div className="flex items-center gap-3 mb-2">
-                            <Bus className="text-[#EA580C]" />
+                            <Bus className="text-brand" />
                             <h3 className="font-bold">{t("summary_transport")} {tripObj.from} → {tripObj.to}</h3>
                           </div>
                           <ul className="text-sm space-y-1 ml-9 text-muted-foreground">
                             <li>{tripObj.company}{tripObj.time ? ` • ${t("departure_time")} ${tripObj.time}` : ""}</li>
                             <li>{t("summary_price_per_person")} {tripObj.price.toLocaleString()} {t("fcfa")}</li>
-                            <li className="font-semibold text-[#EA580C]">
+                            <li className="font-semibold text-brand">
                               {t("breakdown_trip")} : {tripCost.toLocaleString()} {t("fcfa")}
                             </li>
                           </ul>
@@ -857,7 +873,7 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
                       {!isCircuit && chosenGuides.length > 0 && (
                         <div className="p-4 border rounded-xl bg-orange-50/50">
                           <div className="flex items-center gap-3 mb-2">
-                            <User className="text-[#EA580C]" />
+                            <User className="text-brand" />
                             <h3 className="font-bold">{t("summary_guide")}</h3>
                           </div>
                           <ul className="text-sm space-y-1 ml-9 text-muted-foreground">
@@ -866,7 +882,7 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
                                 {g.name} — {(g.price ?? 0).toLocaleString()} {t("fcfa")}/{t("day_short")}
                               </li>
                             ))}
-                            <li className="font-semibold text-[#EA580C]">
+                            <li className="font-semibold text-brand">
                               {t("breakdown_guide")} : {guideCost.toLocaleString()} {t("fcfa")}
                             </li>
                           </ul>
@@ -889,21 +905,21 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
                       </TabsList>
                       
                       <TabsContent value="card" className="space-y-4">
-                        <div><Label>{t("card_number_label")}</Label><Input placeholder={t("card_number_placeholder")} /></div>
+                        <div><Label htmlFor="reservationofferid-cardnumberlabel">{t("card_number_label")}</Label><Input id="reservationofferid-cardnumberlabel" placeholder={t("card_number_placeholder")} /></div>
                         <div className="grid grid-cols-2 gap-4">
-                          <div><Label>{t("expiry_label")}</Label><Input placeholder={t("expiry_placeholder")} /></div>
-                          <div><Label>{t("cvc_label")}</Label><Input placeholder={t("cvc_placeholder")} /></div>
+                          <div><Label htmlFor="reservationofferid-expirylabel">{t("expiry_label")}</Label><Input id="reservationofferid-expirylabel" placeholder={t("expiry_placeholder")} /></div>
+                          <div><Label htmlFor="reservationofferid-cvclabel">{t("cvc_label")}</Label><Input id="reservationofferid-cvclabel" placeholder={t("cvc_placeholder")} /></div>
                         </div>
-                        <div><Label>{t("card_name_label")}</Label><Input placeholder={t("card_name_placeholder")} /></div>
+                        <div><Label htmlFor="reservationofferid-cardnamelabel">{t("card_name_label")}</Label><Input id="reservationofferid-cardnamelabel" placeholder={t("card_name_placeholder")} /></div>
                       </TabsContent>
 
                       <TabsContent value="om" className="space-y-4">
-                        <div><Label>{t("om_phone_label")}</Label><Input placeholder={t("om_phone_placeholder")} /></div>
+                        <div><Label htmlFor="reservationofferid-omphonelabel">{t("om_phone_label")}</Label><Input id="reservationofferid-omphonelabel" placeholder={t("om_phone_placeholder")} /></div>
                         <p className="text-sm text-muted-foreground">{t("om_ussd_hint")}</p>
                       </TabsContent>
 
                       <TabsContent value="momo" className="space-y-4">
-                        <div><Label>{t("momo_phone_label")}</Label><Input placeholder={t("momo_phone_placeholder")} /></div>
+                        <div><Label htmlFor="reservationofferid-momophonelabel">{t("momo_phone_label")}</Label><Input id="reservationofferid-momophonelabel" placeholder={t("momo_phone_placeholder")} /></div>
                         <p className="text-sm text-muted-foreground">{t("momo_ussd_hint")}</p>
                       </TabsContent>
                     </Tabs>
@@ -925,7 +941,7 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
                               <Download size={14} className="mr-1" /> {t("download_invoice_pdf")}
                             </Button>
                             <Button
-                              className="bg-[#EA580C] hover:bg-[#C2410C]"
+                              className="bg-brand hover:bg-brand-dark"
                               onClick={() => router.push(ROLE_REDIRECT[confirmedUser?.role ?? "tourist"] ?? "/dashboard/tourist")}
                             >
                               {t("go_to_dashboard")}
@@ -944,7 +960,7 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
                   </Button>
                   
                   {step < 5 ? (
-                    <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={nextStep}>
+                    <Button className="bg-brand hover:bg-brand-dark" onClick={nextStep}>
                       {t("continue_btn")} <ChevronRight size={16} className="ml-1" />
                     </Button>
                   ) : (
@@ -966,7 +982,7 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
                 
                 <div className="space-y-3 mb-4 text-sm">
                   {hotelObj && (
-                    <div className="flex justify-between gap-3 text-[#EA580C]">
+                    <div className="flex justify-between gap-3 text-brand">
                       <span>
                         {t("breakdown_room")} ({hotelObj.pricePerNight.toLocaleString()} × {computedDays} {t("night_short")})
                       </span>
@@ -975,7 +991,7 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
                   )}
 
                   {tripObj && (
-                    <div className="flex justify-between gap-3 text-[#EA580C]">
+                    <div className="flex justify-between gap-3 text-brand">
                       <span>
                         {t("breakdown_trip")} ({tripObj.price.toLocaleString()} × {participants})
                       </span>
@@ -984,7 +1000,7 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
                   )}
 
                   {chosenGuides.length > 0 && (
-                    <div className="flex justify-between gap-3 text-[#EA580C]">
+                    <div className="flex justify-between gap-3 text-brand">
                       <span>{t("breakdown_guide")} ({chosenGuides.length} × {daysPerSite} {t("day_short")})</span>
                       <span className="font-medium whitespace-nowrap">{guideCost.toLocaleString()} {t("fcfa")}</span>
                     </div>
@@ -999,7 +1015,7 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
                 <div className="border-t pt-4">
                   <div className="flex justify-between items-center">
                     <span className="font-bold text-lg">{t("total_label")}</span>
-                    <span className="font-bold text-xl text-[#EA580C]">{totalPrice.toLocaleString()} {t("fcfa")}</span>
+                    <span className="font-bold text-xl text-brand">{totalPrice.toLocaleString()} {t("fcfa")}</span>
                   </div>
                   <p className="text-right text-xs text-muted-foreground mt-1">{t("taxes_included")}</p>
                 </div>
@@ -1012,34 +1028,39 @@ export default function ReservationWorkflow({ params }: { params: Promise<{ offe
 
       <DtFooter />
 
-      {/* Modal détail hôtel */}
-      {detailHotel && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setDetailHotel(null)}>
-          <Card className="w-full max-w-lg max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-            {detailHotel.image && (
+      {/* Modal détail hôtel — Radix Dialog (focus, Escape, ARIA) */}
+      <Dialog.Root open={!!detailHotel} onOpenChange={(open) => { if (!open) setDetailHotel(null); }}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-full max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border bg-card text-card-foreground shadow-xl focus:outline-none">
+            {detailHotel?.image && (
               <div className="w-full h-48 overflow-hidden">
-                <img src={detailHotel.image} alt={detailHotel.name} className="w-full h-full object-cover" />
+                <DtImage src={detailHotel.image} alt={detailHotel.name} className="w-full h-full object-cover" />
               </div>
             )}
             <CardContent className="p-6 space-y-4">
-              <div className="flex justify-between items-start">
+              <div className="flex justify-between items-start gap-4">
                 <div>
-                  <h3 className="text-xl font-bold text-foreground">{detailHotel.name}</h3>
-                  <p className="text-sm text-muted-foreground">{detailHotel.city}</p>
+                  <Dialog.Title className="text-xl font-bold text-foreground">{detailHotel?.name}</Dialog.Title>
+                  <Dialog.Description className="text-sm text-muted-foreground">{detailHotel?.city}</Dialog.Description>
                 </div>
-                <button onClick={() => setDetailHotel(null)} className="p-1 rounded hover:bg-accent"><X size={20} /></button>
+                <Dialog.Close asChild>
+                  <button type="button" aria-label={t("modal_close")} className="p-1 rounded hover:bg-accent"><X size={20} /></button>
+                </Dialog.Close>
               </div>
-              {detailHotel.desc && <p className="text-sm text-foreground leading-relaxed">{detailHotel.desc}</p>}
+              {detailHotel?.desc && <p className="text-sm text-foreground leading-relaxed">{detailHotel.desc}</p>}
               <div className="flex flex-wrap gap-4 text-sm">
-                <div className="flex items-center gap-1"><Star size={14} className="fill-amber-400 text-amber-400" /><span className="font-semibold">{detailHotel.rating}</span></div>
-                <div><span className="text-muted-foreground">{detailHotel.rooms} chambres</span></div>
-                <div className="font-bold text-[#EA580C]">{detailHotel.pricePerNight.toLocaleString()} {t("fcfa")} /nuit</div>
+                <div className="flex items-center gap-1"><Star size={14} className="fill-amber-400 text-amber-400" /><span className="font-semibold">{detailHotel?.rating}</span></div>
+                <div><span className="text-muted-foreground">{detailHotel?.rooms} chambres</span></div>
+                <div className="font-bold text-brand">{detailHotel?.pricePerNight.toLocaleString()} {t("fcfa")} /nuit</div>
               </div>
-              <Button variant="outline" className="w-full" onClick={() => setDetailHotel(null)}>{t("modal_close")}</Button>
+              <Dialog.Close asChild>
+                <Button variant="outline" className="w-full">{t("modal_close")}</Button>
+              </Dialog.Close>
             </CardContent>
-          </Card>
-        </div>
-      )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   );
 }

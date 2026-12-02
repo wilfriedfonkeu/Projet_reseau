@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState, Suspense } from "react";
+import { useState, Suspense } from "react";
 import { DtNavbar, DtFooter } from "@/src/components/dt-navbar";
 import { DtMessenger } from "@/src/components/dt-messenger";
 import { getCurrentUser, DtUser } from "@/src/lib/auth-store";
-import { loadSavedMessages, getConversations, sendMessage, MessageData } from "@/src/lib/njangui-data";
+import { sendMessage, MessageData } from "@/src/lib/njangui-data";
 import { AGENCIES, getAllPacks } from "@/src/lib/njangui-data";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Card, CardContent } from "@/src/components/ui/card";
@@ -12,24 +12,20 @@ import { Button } from "@/src/components/ui/button";
 import { Textarea } from "@/src/components/ui/textarea";
 import { Send, ArrowLeft } from "lucide-react";
 import { useLang } from "@/src/lib/lang";
+import { toast } from "sonner";
 
 function MessagesContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const contactAgency = searchParams.get("contact");
   const contactPack = searchParams.get("pack");
-  const [user, setUser] = useState<DtUser | null>(null);
+  const [user] = useState<DtUser | null>(() => getCurrentUser());
   const { t } = useLang();
   const [firstMsg, setFirstMsg] = useState("");
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
 
-  useEffect(() => {
-    const u = getCurrentUser();
-    setUser(u);
-  }, []);
-
-  const agency = contactAgency ? AGENCIES.find(a => a.id === contactAgency || (a as any).userId === contactAgency) : null;
+  const agency = contactAgency ? AGENCIES.find(a => a.id === contactAgency || ("userId" in a && a.userId === contactAgency)) : null;
   const pack = contactPack ? getAllPacks().find(p => p.id === contactPack) : null;
 
   async function handleFirstMessage() {
@@ -48,7 +44,7 @@ function MessagesContent() {
       await sendMessage(msg);
       setSent(true);
     } catch {
-      window.alert(t("message_send_error"));
+      toast.error(t("message_send_error"));
     } finally {
       setSending(false);
     }
@@ -90,7 +86,7 @@ function MessagesContent() {
                 className="mb-4"
               />
               <Button
-                className="bg-[#EA580C] hover:bg-[#C2410C]"
+                className="bg-brand hover:bg-brand-dark"
                 disabled={sending || !firstMsg.trim()}
                 onClick={handleFirstMessage}
               >
@@ -121,7 +117,7 @@ function MessagesContent() {
                 <Button variant="outline" onClick={() => router.push("/messages")}>
                   {t("view_conversation")}
                 </Button>
-                <Button className="bg-[#EA580C] hover:bg-[#C2410C]" onClick={() => router.push("/search")}>
+                <Button className="bg-brand hover:bg-brand-dark" onClick={() => router.push("/search")}>
                   {t("browse_offers")}
                 </Button>
               </div>

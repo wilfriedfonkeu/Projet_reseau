@@ -1,6 +1,8 @@
 "use client";
+import { DtImage } from "@/src/components/ui/dt-image";
 
-import { useState, Suspense } from "react";
+import { Suspense } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { DtNavbar, DtFooter } from "@/src/components/dt-navbar";
 import { Card, CardContent } from "@/src/components/ui/card";
@@ -19,21 +21,30 @@ function SearchContent() {
   const { t } = useLang();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const initialDestination = searchParams.get("destination") || "";
-  const initialCategory = searchParams.get("category") || "Tous";
-  const initialAgency = searchParams.get("agency") || "Toutes";
-  const initialMaxPrice = searchParams.get("maxPrice") || "";
-  
-  const [searchTerm, setSearchTerm] = useState(initialDestination);
-  const [category, setCategory] = useState(initialCategory);
-  const [agency, setAgency] = useState(initialAgency);
-  const [maxPrice, setMaxPrice] = useState(initialMaxPrice);
+  // L'URL est la source de vérité : les filtres sont dérivés, sans état dupliqué.
+  const searchTerm = searchParams.get("destination") || "";
+  const category = searchParams.get("category") || "Tous";
+  const agency = searchParams.get("agency") || "Toutes";
+  const maxPrice = searchParams.get("maxPrice") || "";
+
+  function applyFilters(next: { destination?: string; category?: string; agency?: string; maxPrice?: string }) {
+    const params = new URLSearchParams(searchParams.toString());
+    (Object.keys(next) as Array<keyof typeof next>).forEach((key) => {
+      const value = next[key] ?? "";
+      const defaultValue = key === "category" ? "Tous" : key === "agency" ? "Toutes" : "";
+      if (value && value !== defaultValue) params.set(key, value);
+      else params.delete(key);
+    });
+    const query = params.toString();
+    router.replace(`/search${query ? `?${query}` : ""}`, { scroll: false });
+  }
 
   const filteredPacks = getPublicPacks().filter((p) => {
-    const matchDest = p.name.toLowerCase().includes(searchTerm.toLowerCase()) || p.desc.toLowerCase().includes(searchTerm.toLowerCase());
+    const needle = searchTerm.trim().toLowerCase();
+    const matchDest = !needle || [p.name, p.desc, p.location].some((value) => value?.toLowerCase().includes(needle));
     const matchCat = category === "Tous" || p.category === category;
     const matchAgency = agency === "Toutes" || p.agencyId === agency;
-    const matchPrice = !maxPrice || p.price <= parseInt(maxPrice);
+    const matchPrice = !maxPrice || p.price <= parseInt(maxPrice, 10);
     return matchDest && matchCat && matchAgency && matchPrice;
   });
 
@@ -48,22 +59,23 @@ function SearchContent() {
             </div>
             
             <div className="space-y-2">
-              <Label>{t("keyword_search_label")}</Label>
+              <Label htmlFor="search-keyword">{t("keyword_search_label")}</Label>
               <div className="relative">
-                <SearchIcon size={16} className="absolute left-3 top-3 text-muted-foreground" />
-                <Input 
-                  placeholder={t("keyword_search_placeholder")} 
+                <SearchIcon size={16} className="absolute left-3 top-3 text-muted-foreground" aria-hidden="true" />
+                <Input
+                  id="search-keyword"
+                  placeholder={t("keyword_search_placeholder")}
                   className="pl-9"
                   value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
+                  onChange={(e) => applyFilters({ destination: e.target.value })}
                 />
               </div>
             </div>
 
             <div className="space-y-2">
-              <Label>{t("category_label")}</Label>
-              <Select value={category} onValueChange={setCategory}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+              <Label htmlFor="search-category">{t("category_label")}</Label>
+              <Select value={category} onValueChange={(value) => applyFilters({ category: value })}>
+                <SelectTrigger id="search-category"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="Tous">{t("all_categories")}</SelectItem>
                   <SelectItem value="Aventure">{t("filter_aventure")}</SelectItem>
@@ -75,19 +87,20 @@ function SearchContent() {
             </div>
 
             <div className="space-y-2">
-              <Label>{t("budget_label")}</Label>
-              <Input 
-                type="number" 
-                placeholder={t("budget_placeholder")} 
+              <Label htmlFor="search-budget">{t("budget_label")}</Label>
+              <Input
+                id="search-budget"
+                type="number"
+                placeholder={t("budget_placeholder")}
                 value={maxPrice}
-                onChange={(e) => setMaxPrice(e.target.value)}
+                onChange={(e) => applyFilters({ maxPrice: e.target.value })}
               />
             </div>
 
             <div className="space-y-2">
-              <Label>{t("agency_label")}</Label>
-              <Select value={agency} onValueChange={setAgency}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+              <Label htmlFor="search-agency">{t("agency_label")}</Label>
+              <Select value={agency} onValueChange={(value) => applyFilters({ agency: value })}>
+                <SelectTrigger id="search-agency"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="Toutes">{t("all_agencies")}</SelectItem>
                   {getActiveAgencies().map(a => (
@@ -99,12 +112,7 @@ function SearchContent() {
             
             <Button 
               className="w-full" 
-              onClick={() => {
-                setSearchTerm("");
-                setCategory("Tous");
-                setAgency("Toutes");
-                setMaxPrice("");
-              }}
+              onClick={() => applyFilters({ destination: "", category: "Tous", agency: "Toutes", maxPrice: "" })}
             >
               {t("reset_btn")}
             </Button>
@@ -129,10 +137,10 @@ function SearchContent() {
             {filteredPacks.map((p) => {
               const ag = AGENCIES.find(a => a.id === p.agencyId);
               return (
-                <Card key={p.id} className="overflow-hidden hover:shadow-xl transition-all group p-0 border-t-2 border-[#EA580C] flex flex-col h-full">
+                <Card key={p.id} className="overflow-hidden hover:shadow-xl transition-all group p-0 border-t-2 border-brand flex flex-col h-full">
                   <div className="aspect-[16/10] overflow-hidden relative">
-                    <img src={p.image} alt={p.name} className="w-full h-full object-cover group-hover:scale-105 transition duration-500" />
-                    <Badge className="absolute top-2 right-2 bg-[#EA580C]/90 hover:bg-[#EA580C] text-white">{p.category}</Badge>
+                    <DtImage src={p.image} alt={p.name} className="w-full h-full object-cover group-hover:scale-105 transition duration-500" />
+                    <Badge className="absolute top-2 right-2 bg-brand/90 hover:bg-brand text-white">{p.category}</Badge>
                   </div>
                   <CardContent className="p-5 flex flex-col flex-1">
                     <div className="flex-1">
@@ -146,13 +154,10 @@ function SearchContent() {
                     </div>
                     <div className="flex items-center justify-between text-sm mt-auto pt-4 border-t">
                       <span className="flex items-center gap-1 text-muted-foreground"><Clock size={14} />{p.duration}</span>
-                      <span className="font-bold text-[#EA580C] text-lg">{p.price.toLocaleString()} {t("fcfa")}</span>
+                      <span className="font-bold text-brand text-lg">{p.price.toLocaleString()} {t("fcfa")}</span>
                     </div>
-                    <Button 
-                      className="w-full mt-4 bg-background border border-[#EA580C]/30 text-[#EA580C] hover:bg-[#EA580C] hover:text-white"
-                      onClick={() => router.push(`/offers/${p.id}`)}
-                    >
-                      {t("view_details")}
+                    <Button asChild className="w-full mt-4 bg-background border border-brand/30 text-brand hover:bg-brand hover:text-white">
+                      <Link href={`/offers/${p.id}`}>{t("view_details")}</Link>
                     </Button>
                   </CardContent>
                 </Card>

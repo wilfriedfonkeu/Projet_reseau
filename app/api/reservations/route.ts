@@ -1,69 +1,98 @@
 import { NextResponse } from "next/server";
-import { promises as fs } from "fs";
-import path from "path";
+import { authorize } from "@/src/lib/server/auth";
+import { isAdmin, ownsReservation } from "@/src/lib/server/scope";
+import { dataFile, readJson, updateJson } from "@/src/lib/server/store";
+import {
+  parseJson,
+  refSchema,
+  reservationSchema,
+  statusOnlySchema,
+} from "@/src/lib/server/validation";
 
-const DATA_FILE = path.join(process.cwd(), "data", "reservations.json");
+const DATA_FILE = dataFile("reservations.json");
+type Reservation = Record<string, unknown> & { ref?: string; userId?: string };
 
-async function readStore(): Promise<unknown[]> {
-  try {
-    const raw = await fs.readFile(DATA_FILE, "utf-8");
-    return JSON.parse(raw);
-  } catch {
-    return [];
-  }
-}
+const forbidden = () => NextResponse.json({ error: "forbidden" }, { status: 403 });
+const notFound = () => NextResponse.json({ error: "not_found" }, { status: 404 });
 
-async function writeStore(data: unknown[]) {
-  await fs.mkdir(path.dirname(DATA_FILE), { recursive: true });
-  await fs.writeFile(DATA_FILE, JSON.stringify(data, null, 2), "utf-8");
-}
-
-export async function GET() {
-  const store = await readStore();
-  return NextResponse.json(store);
+/** Chaque rôle ne voit que les réservations qui le concernent. */
+export async function GET(request: Request) {
+  const { user, response } = await authorize(request);
+  if (response) return response;
+  const store = await readJson<Reservation[]>(DATA_FILE, []);
+  return NextResponse.json(store.filter((item) => ownsReservation(user!, item)));
 }
 
 export async function POST(request: Request) {
-  const reservation = await request.json() as { ref?: string };
-  if (!reservation.ref) return NextResponse.json({ error: "ref_required" }, { status: 400 });
-  const store = await readStore() as Array<{ ref?: string }>;
-  if (store.some((r) => r.ref === reservation.ref)) {
-    return NextResponse.json({ error: "ref_exists" }, { status: 409 });
-  }
-  store.unshift(reservation);
-  await writeStore(store);
-  return NextResponse.json({ success: true });
+  const { user, response } = await authorize(request);
+  if (response) return response;
+
+  const { data, response: invalid } = await parseJson(request, reservationSchema);
+  if (invalid) return invalid;
+  const reservation = data! as Reservation;
+  // Seul le touriste concerné (ou l'admin) peut créer une réservation à son nom.
+  if (!isAdmin(user!) && reservation.userId !== user!.id) return forbidden();
+
+  const result = await updateJson<Reservation[]>(DATA_FILE, [], (store) => {
+    if (store.some((item) => item.ref === reservation.ref)) return null;
+    return [reservation, ...store];
+  });
+  if (!result) return NextResponse.json({ error: "ref_exists" }, { status: 409 });
+  return NextResponse.json({ success: true }, { status: 201 });
 }
 
-/** Met à jour uniquement le statut d'une réservation (annulation). Les autres champs du billet sont immuables. */
+/** Met à jour uniquement le statut : le reste du billet est immuable. */
+async function updateStatus(request: Request) {
+  const { user, response } = await authorize(request);
+  if (response) return response;
+
+  const { data, response: invalid } = await parseJson(request, statusOnlySchema);
+  if (invalid) return invalid;
+  const { ref, status } = data!;
+  // Un touriste peut annuler, mais ne peut pas valider une prestation.
+  if (user!.role === "tourist" && status !== "Annulée") return forbidden();
+
+  let updated: Reservation | undefined;
+  const result = await updateJson<Reservation[]>(DATA_FILE, [], (store) => {
+    const index = store.findIndex((item) => item.ref === ref);
+    if (index === -1) return null;
+    if (!ownsReservation(user!, store[index])) return undefined;
+    updated = { ...store[index], status };
+    const next = [...store];
+    next[index] = updated;
+    return next;
+  });
+  if (result === undefined) return forbidden();
+  if (result === null) return notFound();
+  return NextResponse.json({ success: true, reservation: updated });
+}
+
 export async function PATCH(request: Request) {
-  const { ref, status } = await request.json() as { ref?: string; status?: string };
-  if (!ref || !status) return NextResponse.json({ error: "ref_and_status_required" }, { status: 400 });
-  const store = await readStore() as Array<{ ref?: string; status?: string }>;
-  const index = store.findIndex((r) => r.ref === ref);
-  if (index < 0) return NextResponse.json({ error: "not_found" }, { status: 404 });
-  store[index] = { ...store[index], status };
-  await writeStore(store);
-  return NextResponse.json({ success: true });
+  return updateStatus(request);
 }
 
-/** Supprime une réservation. Un tombeau conserve l'effacement des réservations intégrées. */
-export async function DELETE(request: Request) {
-  const { ref } = await request.json();
-  const store = await readStore() as Array<{ ref?: string }>;
-  const next = store.filter((r) => r.ref !== ref);
-  next.push({ ref, _deleted: true } as never);
-  await writeStore(next);
-  return NextResponse.json({ success: true });
-}
-
-/** Met à jour uniquement le statut d'une réservation. */
 export async function PUT(request: Request) {
-  const { ref, status } = await request.json();
-  const store: any[] = await readStore();
-  const index = store.findIndex(r => r.ref === ref);
-  if (index === -1) return NextResponse.json({ success: false }, { status: 404 });
-  store[index] = { ...store[index], status };
-  await writeStore(store);
-  return NextResponse.json({ success: true, reservation: store[index] });
+  return updateStatus(request);
+}
+
+/** Supprime une réservation ; un tombeau conserve la trace de l'effacement. */
+export async function DELETE(request: Request) {
+  const { user, response } = await authorize(request);
+  if (response) return response;
+
+  const { data, response: invalid } = await parseJson(request, refSchema);
+  if (invalid) return invalid;
+
+  const result = await updateJson<Reservation[]>(DATA_FILE, [], (store) => {
+    const target = store.find((item) => item.ref === data!.ref);
+    if (!target) return null;
+    if (!ownsReservation(user!, target)) return undefined;
+    return [
+      ...store.filter((item) => item.ref !== data!.ref),
+      { ref: data!.ref, _deleted: true },
+    ];
+  });
+  if (result === undefined) return forbidden();
+  if (result === null) return notFound();
+  return NextResponse.json({ success: true });
 }
